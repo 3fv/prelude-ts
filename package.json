@@ -1,21 +1,31 @@
 {
   "name": "@3fv/prelude-ts",
   "version": "0.8.45",
-  "packageManager": "pnpm@12.15.0",
+  "packageManager": "pnpm@12.26.0",
   "description": "A typescript functional programming library",
   "main": "./lib/cjs/index.js",
   "module": "./lib/esm/index.js",
-  "types": "./lib/esm/index.d.ts",
+  "types": "./lib/cjs/index.d.ts",
   "exports": {
     ".": {
-      "types": "./lib/esm/index.d.ts",
-      "import": "./lib/esm/index.js",
-      "require": "./lib/cjs/index.js"
+      "import": {
+        "types": "./lib/esm/index.d.ts",
+        "default": "./lib/esm/index.js"
+      },
+      "require": {
+        "types": "./lib/cjs/index.d.ts",
+        "default": "./lib/cjs/index.js"
+      }
     },
     "./*": {
-      "types": "./lib/esm/*.d.ts",
-      "import": "./lib/esm/*.js",
-      "require": "./lib/cjs/*.js"
+      "import": {
+        "types": "./lib/esm/*.d.ts",
+        "default": "./lib/esm/*.js"
+      },
+      "require": {
+        "types": "./lib/cjs/*.d.ts",
+        "default": "./lib/cjs/*.js"
+      }
     }
   },
   "publishConfig": {
@@ -26,34 +36,34 @@
     "url": "git+https://github.com/3fv/prelude-ts.git"
   },
   "dependencies": {
-    "@3fv/guard": "^1.4.38",
-    "hamt_plus": "^1.0.2",
+    "@3fv/guard": "^2.0.0",
     "list": "^2.0.19"
   },
   "devDependencies": {
-    "@types/mocha": "^10.0.10",
-    "@types/node": "^22.9.0",
-    "@types/request-promise-native": "^1.0.17",
-    "@types/shelljs": "^0.8.15",
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@eslint/js": "^10.0.1",
+    "@fast-check/jest": "^3.0.0",
+    "@jest/globals": "^30.5.2",
+    "@swc/core": "^1.16.30",
+    "@swc/jest": "^0.2.39",
+    "@types/node": "^26.6.11",
+    "@types/shelljs": "^0.10.0",
     "benchmark": "^2.1.4",
-    "browserify": "^16.5.0",
-    "cross-env": "^7.0.3",
-    "fs-extra": "^11.4.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "fast-check": "^4.11.0",
     "hamt": "^2.2.2",
-    "immutable": "^4.0.0",
-    "mocha": "^12.0.3",
-    "mocha-testcheck": "^1.0.0-rc.0",
-    "npm-run-all": "^4.1.5",
-    "prettier": "^2.4.1",
-    "prettier-package-json": "^2.6.0",
-    "request": "^2.88.0",
-    "request-promise-native": "^1.0.9",
-    "shelljs": "^0.8.5",
-    "source-map-support": "^0.5.21",
-    "typedoc": "^0.7.2",
-    "typescript": "^5.5.4",
-    "uglify-js": "^3.6.0",
-    "zx": "^8.2.2"
+    "immutable": "^5.2.1",
+    "jest": "^30.5.2",
+    "jscpd": "^5.4.3",
+    "npm-run-all2": "^9.1.0",
+    "prettier": "^3.10.2",
+    "shelljs": "^0.10.0",
+    "ts-pattern": "^5.9.2",
+    "typedoc": "^0.28.20",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "zx": "^8.8.5"
   },
   "keywords": [
     "typescript",
@@ -69,27 +79,42 @@
   "homepage": "https://github.com/emmanueltouzery/prelude.ts#readme",
   "scripts": {
     "build": "node ./scripts/build.mjs",
-    "build:watch": "pnpm run build --watch",
-    "build:test": "tsc -p tsconfig.test.json",
-    "test:generate": "pnpm test:clean && pnpm build:test && node ./lib/test/tests/Comments.js",
-    "test:clean": "rm -rf ./generated/apidoc-tests ./lib/test",
-    "test:run": "mocha --throw-deprecation --timeout 60000 --ignore 'lib/test/tests/Comments.js' 'lib/test/tests/*.js' 'lib/test/generated/apidoc-tests/*.js'",
-    "test:run:watch": "mocha -w --throw-deprecation --timeout 60000 --ignore 'lib/test/tests/Comments.js' 'lib/test/tests/*.js' 'lib/test/generated/apidoc-tests/*.js'",
-    "test": "run-s build test:generate build:test test:run",
-    "test:watch": "run-s build test:generate build:test test:run:watch",
-    "clean": "pnpm test:clean; rm -Rf ./lib ./generated",
+    "build:watch": "node ./scripts/build.mjs --watch",
+    "clean": "node ./scripts/standard/clean.mjs",
+    "generate": "node ./scripts/standard/generate.mjs",
+    "typecheck": "tsc -b && tsc -p tests/tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "docgen": "./scripts/make_doc.sh",
-    "benchmarks": "pnpm build && tsc -p tsconfig.benchmarks.json && node ./lib/test/benchmarks/bench.js",
-    "preversion": "pnpm build",
-    "release": "gh workflow run release.yml --repo 3fv/prelude-ts --ref master -f bump=patch"
+    "test": "run-s clean build generate test:jest",
+    "test:jest": "NODE_OPTIONS=--experimental-vm-modules jest",
+    "test:coverage": "run-s clean build generate test:jest:coverage test:jest:other",
+    "test:jest:coverage": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --selectProjects unit",
+    "test:jest:other": "NODE_OPTIONS=--experimental-vm-modules jest --selectProjects esm lint standard",
+    "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
+    "dev": "run-p build:watch test:watch",
+    "pack:check": "node ./scripts/standard/pack-check.mjs",
+    "api:snapshot": "node ./scripts/standard/api.mjs snapshot",
+    "api:check": "node ./scripts/standard/api.mjs check",
+    "lockfile:registry": "LINK_SIBLING_PACKAGES=0 pnpm install --lockfile-only",
+    "lockfile:verify": "node ./scripts/standard/check-lockfile-links.mjs",
+    "standard:sync": "node ./scripts/standard/sync.mjs",
+    "standard:verify": "node ./scripts/standard/verify.mjs",
+    "standard:verify-siblings": "node ./scripts/standard/verify-siblings.mjs",
+    "check": "run-s format:check lint clean build generate typecheck test:jest:coverage test:jest:other pack:check standard:verify api:check",
+    "release": "gh workflow run release.yml --ref master -f bump=patch",
+    "release:minor": "gh workflow run release.yml --ref master -f bump=minor",
+    "release:major": "gh workflow run release.yml --ref master -f bump=major",
+    "benchmarks": "pnpm build && tsc -p tsconfig.benchmarks.json && node ./build/benchmarks/benchmarks/bench.js",
+    "docs": "typedoc"
   },
   "files": [
-    "lib",
+    "lib/cjs",
+    "lib/esm",
     "src",
-    "LICENSE.TXT",
     "README.md",
-    "package.json"
+    "CHANGELOG.md",
+    "LICENSE.TXT"
   ]
 }

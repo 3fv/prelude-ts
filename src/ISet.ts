@@ -1,5 +1,9 @@
-import { WithEquality, Ordering, ToOrderable } from "./Comparison.js"
-import { Value } from "./Value.js"
+import {
+  WithEquality,
+  Ordering,
+  ToOrderable,
+  DescendingOrderable
+} from "./comparison.js"
 import { Collection } from "./Collection.js"
 import { Vector } from "./Vector.js"
 import { LinkedList } from "./LinkedList.js"
@@ -16,8 +20,9 @@ import { ToString } from "./ToString.js"
  *
  * `{sortOn: ToOrderable<T>|Array<ToOrderable<T>|{desc:ToOrderable<T>}>}`
  */
-export type SortOnSpec<T> = {
-  sortOn: ToOrderable<T> | Array<ToOrderable<T> | { desc: ToOrderable<T> }>
+export interface SortOnSpec<T> {
+  /** The functions to sort by; `{desc: fn}` sorts in descending order. */
+  sortOn: ToOrderable<T> | Array<ToOrderable<T> | DescendingOrderable<T>>
 }
 
 /**
@@ -26,11 +31,16 @@ export type SortOnSpec<T> = {
  *
  * `{sortBy: (v1:T,v2:T)=>Ordering}`
  */
-export type SortBySpec<T> = { sortBy: (v1: T, v2: T) => Ordering }
+export interface SortBySpec<T> {
+  /** The comparison function to sort by. */
+  sortBy: (v1: T, v2: T) => Ordering
+}
 
 /**
  * @hidden
  */
+// any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
+// raw-null-guard: a sort spec is told apart by the presence of its `sortOn` property
 export function isSortOnSpec<T>(
   sortSpec: SortOnSpec<T> | SortBySpec<T>
 ): sortSpec is SortOnSpec<T> {
@@ -187,6 +197,8 @@ export interface ISet<T extends ToString> extends Collection<T> {
    *     => new Set(["a", "b"])
    */
   toJsSet(keyConvert: (k: T) => string): Set<string>
+  /** The set as a javascript `Set`; the key conversion is needed for the element type. */
   toJsSet(keyConvert: (k: T) => number): Set<number>
+  /** The set as a javascript `Set`; the key conversion is needed for the element type. */
   toJsSet(keyConvert: (k: T) => boolean): Set<boolean>
 }

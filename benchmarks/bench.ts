@@ -1,38 +1,44 @@
 // noinspection ES6PreferShortImport,SpellCheckingInspection
 
+/** The benchmark runner. */
+// any-boundary: the compared libraries are loaded without types
 const Benchmark: any = require("benchmark")
 
-import { execSync } from "child_process"
 import { Vector, HashSet, HashMap, LinkedList } from "@3fv/prelude-ts"
-import hamt from "@3fv/prelude-ts/internal/hamt_plus/hamt"
+import hamt from "@3fv/prelude-ts/internal/hamt-plus/hamt"
 
 // import immutables through require for now so that
 // the immutables typescript type definitions are not
 // parsed: as of typescript 2.9rc and immutables 4.0.0rc9
 // they don't compile.
-const imm: any = require("immutable")
-// import * as imm from 'immutable';
-
-const hamtBase: any = require("hamt")
+/** The immutable.js library. */
+// any-boundary: the compared libraries are loaded without types
+const imm: any = require("immutable"),
+  // import * as imm from 'immutable';
+  /** The hamt library. */
+  hamtBase: any = require("hamt")
 
 import * as Funkia from "list"
 
-const lengths = [200, 10000]
+/** The collection sizes the benchmarks compare. */
+const lengths = [200, 10_000]
 
+/** The collections of every compared library, filled with `length` random numbers. */
+// any-boundary: the compared libraries are loaded without types
 function getPrerequisites(length: number): Prerequisites {
   // https://stackoverflow.com/a/43044960/516188
   const getArray = (length: number) =>
-    Array.from({ length }, () => Math.floor(Math.random() * length))
-  const array = getArray(length)
-  const vec = Vector.ofIterable(array)
-  const rawhamt = hamt.empty.mutate((h: any) => {
-    const iterator = array[Symbol.iterator]()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      h.set(h.size, curItem.value)
-      curItem = iterator.next()
-    }
-  })
+      Array.from({ length }, () => Math.floor(Math.random() * length)),
+    array = getArray(length),
+    vec = Vector.ofIterable(array),
+    rawhamt = hamt.empty.mutate((h: any) => {
+      const iterator = array[Symbol.iterator]()
+      let curItem = iterator.next()
+      while (!curItem.done) {
+        h.set(h.size, curItem.value)
+        curItem = iterator.next()
+      }
+    })
   let rawhamtBase = hamtBase.empty
   const iterator = array[Symbol.iterator]()
   let curItem = iterator.next()
@@ -41,20 +47,18 @@ function getPrerequisites(length: number): Prerequisites {
     curItem = iterator.next()
   }
 
-  const list = LinkedList.ofIterable(array)
-  const immList = imm.List(array)
-  const funkiaList = Funkia.from(array)
+  const list = LinkedList.ofIterable(array),
+    immList = imm.List(array),
+    funkiaList = Funkia.from(array),
+    idxThreeQuarters = (array.length * 3) / 4,
+    // const atThreeQuarters = array[idxThreeQuarters];
 
-  const idxThreeQuarters = (array.length * 3) / 4
-  // const atThreeQuarters = array[idxThreeQuarters];
-
-  const hashset = HashSet.ofIterable(array)
-  const immSet = imm.Set(array)
-
-  const hashmap = HashMap.ofIterable<string, number>(
-    array.map<[string, number]>((x) => [x + "", x])
-  )
-  const immMap = imm.Map(array.map<[string, number]>((x) => [x + "", x]))
+    hashset = HashSet.ofIterable(array),
+    immSet = imm.Set(array),
+    hashmap = HashMap.ofIterable<string, number>(
+      array.map<[string, number]>(x => [x + "", x])
+    ),
+    immMap = imm.Map(array.map<[string, number]>(x => [x + "", x]))
 
   return {
     vec,
@@ -73,27 +77,46 @@ function getPrerequisites(length: number): Prerequisites {
   }
 }
 
+/** The collections of every compared library, with the same content. */
+// any-boundary: the compared libraries are loaded without types
 interface Prerequisites {
+  /** The prelude-ts vector. */
   vec: Vector<number>
+  /** The immutable.js list. */
   // immList: imm.List<number>;
   immList: any
+  /** The plain array. */
   array: number[]
+  /** The prelude-ts linked list. */
   list: LinkedList<number>
+  /** An index three quarters into the collections. */
   idxThreeQuarters: number
+  /** The vendored hash array mapped trie of prelude-ts. */
   rawhamt: any
+  /** The hamt library's trie. */
   rawhamtBase: any
+  /** The prelude-ts hash set. */
   hashset: HashSet<number>
+  /** The immutable.js set. */
   // immSet: imm.Set<number>;
   immSet: any
+  /** The prelude-ts hash map. */
   hashmap: HashMap<string, number>
+  /** The immutable.js map. */
   // immMap: imm.Map<string,number>;
   immMap: any
+  /** The number of elements. */
   length: number
+  /** The funkia list. */
   funkiaList: Funkia.List<number>
 }
 
+/** The prerequisites of every compared size. */
 const preReqs = lengths.map(getPrerequisites)
 
+/** Runs the benchmarks `items` against `preReqs` and prints each cycle and the fastest. */
+// any-boundary: the compared libraries are loaded without types
+// console-primitive: the benchmark prints its results to the console
 function _compare(
   preReqs: Prerequisites,
   items: Array<[string, (x: Prerequisites) => any]>
@@ -111,21 +134,27 @@ function _compare(
     })
     .run()
 }
+/** Runs the benchmarks `items` at every size. */
+// any-boundary: the compared libraries are loaded without types
+// console-primitive: the benchmark prints its results to the console
 function compare(...items: Array<[string, (x: Prerequisites) => any]>) {
   for (let i = 0; i < lengths.length; i++) {
-    let length = lengths[i]
+    const length = lengths[i]
     console.log("n = " + length)
     _compare(preReqs[i], items)
   }
 }
 
+// console-primitive: the benchmark prints its results to the console
 console.log(
   "immList, immSet are the immutablejs list,set... https://facebook.github.io/immutable-js/"
 )
+// console-primitive: the benchmark prints its results to the console
 console.log("funkiaList is the list from https://github.com/funkia/list")
 
-process.stdout.write("node version: ")
-execSync("node --version", { stdio: [0, 1, 2] })
+// console-primitive: the benchmark prints its results to the console
+console.log(`node version: ${process.version}`)
+// console-primitive: the benchmark prints its results to the console
 console.log()
 
 compare(
@@ -158,41 +187,35 @@ compare(
 )
 
 compare(
-  ["Vector.filter", (p: Prerequisites) => p.vec.filter((x) => x % 2 === 0)],
-  ["Array.filter", (p: Prerequisites) => p.array.filter((x) => x % 2 === 0)],
+  ["Vector.filter", (p: Prerequisites) => p.vec.filter(x => x % 2 === 0)],
+  ["Array.filter", (p: Prerequisites) => p.array.filter(x => x % 2 === 0)],
   [
     "immList.filter",
     (p: Prerequisites) => p.immList.filter((x: number) => x % 2 === 0)
   ],
-  [
-    "LinkedList.filter",
-    (p: Prerequisites) => p.list.filter((x) => x % 2 === 0)
-  ],
+  ["LinkedList.filter", (p: Prerequisites) => p.list.filter(x => x % 2 === 0)],
   [
     "funkiaList.filter",
-    (p: Prerequisites) => Funkia.filter((x) => x % 2 === 0, p.funkiaList)
+    (p: Prerequisites) => Funkia.filter(x => x % 2 === 0, p.funkiaList)
   ]
 )
 
 compare(
-  ["Vector.map", (p: Prerequisites) => p.vec.map((x) => x * 2)],
-  ["Array.map", (p: Prerequisites) => p.array.map((x) => x * 2)],
+  ["Vector.map", (p: Prerequisites) => p.vec.map(x => x * 2)],
+  ["Array.map", (p: Prerequisites) => p.array.map(x => x * 2)],
   ["immList.map", (p: Prerequisites) => p.immList.map((x: number) => x * 2)],
-  ["LinkedList.map", (p: Prerequisites) => p.list.map((x) => x * 2)],
-  [
-    "funkiaList.map",
-    (p: Prerequisites) => Funkia.map((x) => x * 2, p.funkiaList)
-  ]
+  ["LinkedList.map", (p: Prerequisites) => p.list.map(x => x * 2)],
+  ["funkiaList.map", (p: Prerequisites) => Funkia.map(x => x * 2, p.funkiaList)]
 )
 
 compare(
   [
     "Vector.find",
-    (p: Prerequisites) => p.vec.find((x) => x === p.idxThreeQuarters)
+    (p: Prerequisites) => p.vec.find(x => x === p.idxThreeQuarters)
   ],
   [
     "Array.find",
-    (p: Prerequisites) => p.array.find((x) => x === p.idxThreeQuarters)
+    (p: Prerequisites) => p.array.find(x => x === p.idxThreeQuarters)
   ],
   [
     "immList.find",
@@ -201,15 +224,16 @@ compare(
   ],
   [
     "LinkedList.find",
-    (p: Prerequisites) => p.list.find((x) => x === p.idxThreeQuarters)
+    (p: Prerequisites) => p.list.find(x => x === p.idxThreeQuarters)
   ],
   [
     "funkiaList.find",
     (p: Prerequisites) =>
-      Funkia.find((x) => x === p.idxThreeQuarters, p.funkiaList)
+      Funkia.find(x => x === p.idxThreeQuarters, p.funkiaList)
   ]
 )
 
+// any-boundary: the compared libraries are loaded without types
 compare(
   ["Vector.ofIterable", (p: Prerequisites) => Vector.ofIterable(p.array)],
   [
@@ -271,11 +295,11 @@ compare(
 compare(
   [
     "Vector.flatMap",
-    (p: Prerequisites) => p.vec.flatMap((_x) => Vector.of(1, 2))
+    (p: Prerequisites) => p.vec.flatMap(_x => Vector.of(1, 2))
   ],
   [
     "LinkedList.flatMap",
-    (p: Prerequisites) => p.list.flatMap((_x) => LinkedList.of(1, 2))
+    (p: Prerequisites) => p.list.flatMap(_x => LinkedList.of(1, 2))
   ],
   [
     "immList.flatMap",
@@ -283,7 +307,7 @@ compare(
   ],
   [
     "funkiaList.chain",
-    (p: Prerequisites) => Funkia.chain((_x) => Funkia.list(1, 2), p.funkiaList)
+    (p: Prerequisites) => Funkia.chain(_x => Funkia.list(1, 2), p.funkiaList)
   ]
 )
 
@@ -296,8 +320,8 @@ compare(
 )
 
 compare(
-  ["Vector.groupBy", (p: Prerequisites) => p.vec.groupBy((x) => x % 2)],
-  ["LinkedList.groupBy", (p: Prerequisites) => p.list.groupBy((x) => x % 2)],
+  ["Vector.groupBy", (p: Prerequisites) => p.vec.groupBy(x => x % 2)],
+  ["LinkedList.groupBy", (p: Prerequisites) => p.list.groupBy(x => x % 2)],
   [
     "immList.groupBy",
     (p: Prerequisites) => p.immList.groupBy((x: number) => x % 2)
@@ -306,19 +330,21 @@ compare(
 
 compare(
   [
+    // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
     "Vector.append",
     (p: Prerequisites) => {
       let v = Vector.empty<number>()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = v.append(item)
       }
     }
   ],
   [
+    // jscpd:ignore-end
     "Array.push",
     (p: Prerequisites) => {
-      let v = []
-      for (let item of p.array) {
+      const v = []
+      for (const item of p.array) {
         v.push(item)
       }
     }
@@ -328,16 +354,17 @@ compare(
     (p: Prerequisites) => {
       // let v = imm.List<number>();
       let v = imm.List()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = v.push(item)
       }
     }
   ],
   [
+    // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
     "LinkedList.append",
     (p: Prerequisites) => {
       let v = LinkedList.empty<number>()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = v.append(item)
       }
     }
@@ -346,28 +373,31 @@ compare(
     "Funkia.append",
     (p: Prerequisites) => {
       let v = Funkia.empty()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = Funkia.append(item, v)
       }
     }
   ]
 )
+// jscpd:ignore-end
 
 compare(
   [
+    // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
     "Vector.prepend",
     (p: Prerequisites) => {
       let v = Vector.empty<number>()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = v.prepend(item)
       }
     }
   ],
   [
+    // jscpd:ignore-end
     "Array.unshift",
     (p: Prerequisites) => {
-      let v = []
-      for (let item of p.array) {
+      const v = []
+      for (const item of p.array) {
         v.unshift(item)
       }
     }
@@ -377,16 +407,17 @@ compare(
     (p: Prerequisites) => {
       // let v = imm.List<number>();
       let v = imm.List()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = v.unshift(item)
       }
     }
   ],
   [
+    // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
     "LinkedList.prepend",
     (p: Prerequisites) => {
       let v = LinkedList.empty<number>()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = v.prepend(item)
       }
     }
@@ -395,13 +426,15 @@ compare(
     "Funkia.prepend",
     (p: Prerequisites) => {
       let v = Funkia.empty()
-      for (let item of p.array) {
+      for (const item of p.array) {
         v = Funkia.prepend(item, v)
       }
     }
   ]
 )
+// jscpd:ignore-end
 
+/** Walks through every element of `coll`. */
 function iterateOn<T>(coll: Iterable<T>) {
   const it = coll[Symbol.iterator]()
   let item = it.next()
@@ -505,7 +538,7 @@ compare(
 compare(
   [
     "HashSet.filter",
-    (p: Prerequisites) => p.hashset.filter((x) => x < p.length / 2)
+    (p: Prerequisites) => p.hashset.filter(x => x < p.length / 2)
   ],
   [
     "immSet.filter",
@@ -518,13 +551,13 @@ compare(
     "HashMap.ofIterable",
     (p: Prerequisites) =>
       HashMap.ofIterable<string, number>(
-        p.array.map<[string, number]>((x) => [x + "", x])
+        p.array.map<[string, number]>(x => [x + "", x])
       )
   ],
   [
     "immMap",
     (p: Prerequisites) =>
-      imm.Map(p.array.map<[string, number]>((x) => [x + "", x]))
+      imm.Map(p.array.map<[string, number]>(x => [x + "", x]))
   ]
 )
 
@@ -532,12 +565,11 @@ compare(
   [
     "HashMap.ofIterable (from vector)",
     (p: Prerequisites) =>
-      HashMap.ofIterable(p.vec.map<[string, number]>((x) => [x + "", x]))
+      HashMap.ofIterable(p.vec.map<[string, number]>(x => [x + "", x]))
   ],
   [
     "immMap (from vector)",
-    (p: Prerequisites) =>
-      imm.Map(p.vec.map<[string, number]>((x) => [x + "", x]))
+    (p: Prerequisites) => imm.Map(p.vec.map<[string, number]>(x => [x + "", x]))
   ]
 )
 

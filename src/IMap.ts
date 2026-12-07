@@ -1,4 +1,4 @@
-import { WithEquality } from "./Comparison.js"
+import { WithEquality } from "./comparison.js"
 import { Option } from "./Option.js"
 import { Value } from "./Value.js"
 import { ISet } from "./ISet.js"
@@ -114,7 +114,7 @@ export interface IMap<K, V> extends Value, Iterable<[K, V]>, Foldable<[K, V]> {
    *         .toObjectDictionary(x=>x);
    *     => {a:1,b:2}
    */
-  toObjectDictionary(keyConvert: (k: K) => string): { [index: string]: V }
+  toObjectDictionary(keyConvert: (k: K) => string): Record<string, V>
 
   /**
    * Convert to an ES6 Map.
@@ -130,7 +130,9 @@ export interface IMap<K, V> extends Value, Iterable<[K, V]>, Foldable<[K, V]> {
    *     => new Map([["a",1], ["b",2]])
    */
   toJsMap(keyConvert: (k: K) => string): Map<string, V>
+  /** The map as a javascript `Map`; the key conversion is needed for the key type. */
   toJsMap(keyConvert: (k: K) => number): Map<number, V>
+  /** The map as a javascript `Map`; the key conversion is needed for the key type. */
   toJsMap(keyConvert: (k: K) => boolean): Map<boolean, V>
 
   /**
@@ -200,6 +202,7 @@ export interface IMap<K, V> extends Value, Iterable<[K, V]>, Foldable<[K, V]> {
    * for which the predicate returned true.
    */
   filterKeys<U extends K>(fn: (v: K) => v is U): IMap<U, V>
+  /** Keeps the entries whose key satisfies the predicate. */
   filterKeys(predicate: (k: K) => boolean): IMap<K, V>
 
   /**
@@ -208,5 +211,6 @@ export interface IMap<K, V> extends Value, Iterable<[K, V]>, Foldable<[K, V]> {
    * for which the predicate returned true.
    */
   filterValues<U extends V>(fn: (v: V) => v is U): IMap<K, U>
+  /** Keeps the entries whose value satisfies the predicate. */
   filterValues(predicate: (v: V) => boolean): IMap<K, V>
 }

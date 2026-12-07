@@ -1,21 +1,22 @@
-import { WithEquality } from "./Comparison.js"
+import { WithEquality } from "./comparison.js"
 
 import { ToString } from "./ToString.js"
 
 /**
  * @hidden
  */
-// @ts-ignore -- see https://github.com/DefinitelyTyped/DefinitelyTyped/issues/30241
 export const inspect: unique symbol = Symbol("inspect")
 //: require("util").inspect.custom;
 
+/** A value with semantic equality and a hash code. */
+// any-boundary: the held values are of any type, chosen by the caller
 export interface Value extends ToString {
   /**
    * Two objects are equal if they represent the same value,
    * regardless of whether they are the same object physically
    * in memory.
    */
-  equals(other: any & WithEquality /*TODO*/): boolean // I experimented with 'this' for the other type but had issues with interfaces
+  equals(other: any & WithEquality): boolean // I experimented with 'this' for the other type but had issues with interfaces
 
   /**
    * Get a number for that object. Two different values

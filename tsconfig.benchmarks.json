@@ -2,7 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
-    "outDir": "lib/test",
+    "outDir": "build/benchmarks",
     "module": "node16",
     "moduleResolution": "node16",
     "composite": false,

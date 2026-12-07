@@ -20,7 +20,7 @@
  *         Predicate.isIn([2,3]).negate())
  *     => Vector.of(1, 4, 5)
  */
-import { WithEquality, areEqual } from "./Comparison.js"
+import { WithEquality, areEqual } from "./comparison.js"
 import { Vector } from "./Vector.js"
 
 /**
@@ -90,7 +90,7 @@ export class PredicateStatic {
    * value you give as parameter.
    */
   equals<T>(other: T & WithEquality): Predicate<T & WithEquality> {
-    return Predicate.of((x) => areEqual(other, x))
+    return Predicate.of(x => areEqual(other, x))
   }
 
   /**
@@ -98,7 +98,7 @@ export class PredicateStatic {
    * list of values you give as parameter.
    */
   isIn<T>(others: Iterable<T & WithEquality>): Predicate<T & WithEquality> {
-    return Predicate.of<T & WithEquality>((x) =>
+    return Predicate.of<T & WithEquality>(x =>
       Vector.ofIterable(others).contains(x)
     )
   }
@@ -107,8 +107,8 @@ export class PredicateStatic {
    * Return a [[Predicate]] checking whether all of the predicate functions given hold
    */
   allOf<T>(...predicates: Array<(x: T) => boolean>): Predicate<T> {
-    return Predicate.of<T>((x) =>
-      Vector.ofIterable(predicates).allMatch((p) => p(x))
+    return Predicate.of<T>(x =>
+      Vector.ofIterable(predicates).allMatch(p => p(x))
     )
   }
 
@@ -116,8 +116,8 @@ export class PredicateStatic {
    * Return a [[Predicate]] checking whether any of the predicate functions given hold
    */
   anyOf<T>(...predicates: Array<(x: T) => boolean>): Predicate<T> {
-    return Predicate.of<T>((x) =>
-      Vector.ofIterable(predicates).anyMatch((p) => p(x))
+    return Predicate.of<T>(x =>
+      Vector.ofIterable(predicates).anyMatch(p => p(x))
     )
   }
 
@@ -126,7 +126,7 @@ export class PredicateStatic {
    */
   noneOf<T>(...predicates: Array<(x: T) => boolean>): Predicate<T> {
     return Predicate.of<T>(
-      (x) => !Vector.ofIterable(predicates).anyMatch((p) => p(x))
+      x => !Vector.ofIterable(predicates).anyMatch(p => p(x))
     )
   }
 }

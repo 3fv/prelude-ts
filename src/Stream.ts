@@ -25,18 +25,19 @@ import {
   getHashCode,
   Ordering,
   ToOrderable,
-  WithEquality
-} from "./Comparison.js"
-import { contractTrueEquality } from "./Contract.js"
+  WithEquality,
+  DescendingOrderable
+} from "./comparison.js"
+import { contractTrueEquality } from "./contract.js"
 import { inspect } from "./Value.js"
 import { HashMap } from "./HashMap.js"
 import { HashSet } from "./HashSet.js"
 import { IterableArray, Seq } from "./Seq.js"
 import { Lazy } from "./Lazy.js"
 import { LinkedList } from "./LinkedList.js"
-import * as SeqHelpers from "./SeqHelpers.js"
+import * as SeqHelpers from "./seqHelpers.js"
 import { ToString } from "./ToString.js"
-import { toStringHelper } from "./toStringHelper.js"
+import { toStringHelper } from "./toStringUtils.js"
 
 /**
  * A Stream is either [[EmptyStream]] or [[ConsStream]]
@@ -168,7 +169,7 @@ export class StreamStatic {
    *     => Stream.of(10, 9, 8, 7, 6, 5, 4, 3, 2, 1)
    */
   unfoldRight<T, U>(seed: T, fn: (x: T) => Option<[U, T]>): Stream<U> {
-    let nextVal = fn(seed)
+    const nextVal = fn(seed)
     if (nextVal.isNone()) {
       return <EmptyStream<U>>emptyStream
     }
@@ -194,19 +195,20 @@ export class StreamStatic {
    * @param A A is the type of the tuple that'll be generated
    *          (`[number,string,number]` for the code sample)
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   zip<A extends any[]>(...iterables: IterableArray<A>): Stream<A> {
-    const iterators: Iterator<A>[] = iterables.map((i) => i[Symbol.iterator]())
-    let items = iterators.map((i) => i.next())
+    const iterators: Iterator<A>[] = iterables.map(i => i[Symbol.iterator]()),
+      items = iterators.map(i => i.next())
 
-    if (items.some((item) => item.done)) {
+    if (items.some(item => item.done)) {
       return <EmptyStream<A>>emptyStream
     }
 
     return new ConsStream(
-      items.map((item) => item.value) as A,
+      items.map(item => item.value) as A,
       Lazy.of(() =>
         Stream.zip<A>(
-          ...(<any>iterators.map((i) => ({ [Symbol.iterator]: () => i })))
+          ...(<any>iterators.map(i => ({ [Symbol.iterator]: () => i })))
         )
       )
     )
@@ -225,15 +227,18 @@ export const Stream = new StreamStatic()
  * "static methods" available through [[StreamStatic]]
  * @param T the item type
  */
+// jscpd:ignore-start: Stream and LinkedList implement the same Seq contract, one lazy and one strict, and share no base class; a shared base class would change the public class hierarchy
 export class EmptyStream<T extends ToString> implements Seq<T> {
   /**
    * @hidden
    */
+  // any-boundary: the shared empty instance serves every element type
   readonly className: "EmptyStream" = <any>undefined; // https://stackoverflow.com/a/47841595/516188
 
   /**
    * Implementation of the Iterator interface.
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   [Symbol.iterator](): Iterator<T> {
     return {
       next(): IteratorResult<T> {
@@ -260,6 +265,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
     return SeqHelpers.seqHasTrueEquality<T>(this)
   }
 
+  /** The value of the property of every element; for the empty collection this is trivial. */
   pluck<K extends keyof T>(key: K): Seq<T[K]> {
     return SeqHelpers.pluck(this, key) // Stream.of(...this.ma);
   }
@@ -321,7 +327,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * on Stream, which is not a good data structure
    * for random access!
    */
-  get(idx: number): Option<T> {
+  get(_idx: number): Option<T> {
     return Option.none<T>()
   }
 
@@ -330,7 +336,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * return Option.Some of that element if found,
    * Option.None otherwise.
    */
-  find(predicate: (v: T) => boolean): Option<T> {
+  find(_predicate: (v: T) => boolean): Option<T> {
     return Option.none<T>()
   }
 
@@ -338,7 +344,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Returns true if the item is in the collection,
    * false otherwise.
    */
-  contains(v: T & WithEquality): boolean {
+  contains(_v: T & WithEquality): boolean {
     return false
   }
 
@@ -346,7 +352,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Return a new stream keeping only the first n elements
    * from this stream.
    */
-  take(n: number): Stream<T> {
+  take(_n: number): Stream<T> {
     return this
   }
 
@@ -354,7 +360,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Returns a new collection, discarding the elements
    * after the first element which fails the predicate.
    */
-  takeWhile(predicate: (x: T) => boolean): Stream<T> {
+  takeWhile(_predicate: (x: T) => boolean): Stream<T> {
     return this
   }
 
@@ -366,7 +372,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3,4).takeRightWhile(x => x > 2)
    *     => Stream.of(3,4)
    */
-  takeRightWhile(predicate: (x: T) => boolean): Stream<T> {
+  takeRightWhile(_predicate: (x: T) => boolean): Stream<T> {
     return this
   }
 
@@ -376,7 +382,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * If the collection has less than n elements,
    * returns the empty collection.
    */
-  drop(n: number): Stream<T> {
+  drop(_n: number): Stream<T> {
     return this
   }
 
@@ -385,7 +391,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * until one element fails the predicate. All elements
    * after that point are retained.
    */
-  dropWhile(predicate: (x: T) => boolean): Stream<T> {
+  dropWhile(_predicate: (x: T) => boolean): Stream<T> {
     return this
   }
 
@@ -395,7 +401,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * If the collection has less than n elements,
    * returns the empty collection.
    */
-  dropRight(n: number): Stream<T> {
+  dropRight(_n: number): Stream<T> {
     return this
   }
 
@@ -404,7 +410,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * until one element fails the predicate. All elements
    * before that point are retained.
    */
-  dropRightWhile(predicate: (x: T) => boolean): Stream<T> {
+  dropRightWhile(_predicate: (x: T) => boolean): Stream<T> {
     return this
   }
 
@@ -418,7 +424,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3).fold(0, (a,b) => a + b);
    *     => 6
    */
-  fold(zero: T, fn: (v1: T, v2: T) => T): T {
+  fold(zero: T, _fn: (v1: T, v2: T) => T): T {
     return zero
   }
 
@@ -436,7 +442,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *           the current collection item, and returning
    *           an updated value.
    */
-  foldLeft<U>(zero: U, fn: (soFar: U, cur: T) => U): U {
+  foldLeft<U>(zero: U, _fn: (soFar: U, cur: T) => U): U {
     return zero
   }
 
@@ -454,7 +460,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *           the previous value , and returning
    *           an updated value.
    */
-  foldRight<U>(zero: U, fn: (cur: T, soFar: U) => U): U {
+  foldRight<U>(zero: U, _fn: (cur: T, soFar: U) => U): U {
     return zero
   }
 
@@ -472,7 +478,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Also see [[StreamStatic.zip]] (static version which can more than two
    * iterables)
    */
-  zip<U>(other: Iterable<U>): Stream<[T, U]> {
+  zip<U>(_other: Iterable<U>): Stream<[T, U]> {
     return <EmptyStream<[T, U]>>emptyStream
   }
 
@@ -507,7 +513,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *    Stream.of(1,2,3,4,5,6).span(x => x <3)
    *    => [Stream.of(1,2), Stream.of(3,4,5,6)]
    */
-  span(predicate: (x: T) => boolean): [Stream<T>, Stream<T>] {
+  span(_predicate: (x: T) => boolean): [Stream<T>, Stream<T>] {
     return [this, this]
   }
 
@@ -517,7 +523,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3,4,5).splitAt(3)
    *     => [Stream.of(1,2,3), Stream.of(4,5)]
    */
-  splitAt(index: number): [Stream<T>, Stream<T>] {
+  splitAt(_index: number): [Stream<T>, Stream<T>] {
     return [this, this]
   }
 
@@ -531,12 +537,14 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3,4).partition(x => x%2===0)
    *     => [Stream.of(2,4),Stream.of(1,3)]
    */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [Stream<U>, Stream<Exclude<T, U>>]
   partition(predicate: (x: T) => boolean): [Stream<T>, Stream<T>]
+  // any-boundary: the shared empty instance serves every element type
   partition<U extends T>(
-    predicate: (v: T) => boolean
+    _predicate: (v: T) => boolean
   ): [Stream<U>, Stream<any>] {
     return [Stream.empty<U>(), Stream.empty<T>()]
   }
@@ -549,7 +557,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsStream.arrangeBy]]
    */
-  groupBy<C>(classifier: (v: T) => C & WithEquality): HashMap<C, Stream<T>> {
+  groupBy<C>(_classifier: (v: T) => C & WithEquality): HashMap<C, Stream<T>> {
     return HashMap.empty<C, Stream<T>>()
   }
 
@@ -580,6 +588,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
   /*
    * Append multiple elements at the end of this Stream.
    */
+  /** A copy with the elements appended at the end; for the empty collection this is trivial. */
   appendAll(elts: Iterable<T>): Stream<T> {
     return Stream.ofIterable(elts)
   }
@@ -590,7 +599,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3,4,3,2,1).removeAll([2,4])
    *     => Stream.of(1,3,3,1)
    */
-  removeAll(elts: Iterable<T & WithEquality>): Stream<T> {
+  removeAll(_elts: Iterable<T & WithEquality>): Stream<T> {
     return this
   }
 
@@ -598,7 +607,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Removes the first element matching the predicate
    * (use [[ConsStream.filter]] to remove all elements matching a predicate)
    */
-  removeFirst(predicate: (x: T) => boolean): Stream<T> {
+  removeFirst(_predicate: (x: T) => boolean): Stream<T> {
     return this
   }
 
@@ -611,6 +620,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * the streams would interact with one another.
    * It also breaks the cycle() function.
    */
+  /** A stream with the other stream appended at the end; for the empty collection this is trivial. */
   appendStream(elts: Stream<T>): Stream<T> {
     return elts
   }
@@ -644,7 +654,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Return a new collection where each element was transformed
    * by the mapper function you give.
    */
-  map<U>(mapper: (v: T) => U): Stream<U> {
+  map<U>(_mapper: (v: T) => U): Stream<U> {
     return <EmptyStream<U>>emptyStream
   }
 
@@ -658,7 +668,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *         Option.of(x+1) : Option.none<number>())
    *     => Stream.of(3, 7)
    */
-  mapOption<U>(mapper: (v: T) => Option<U>): Stream<U> {
+  mapOption<U>(_mapper: (v: T) => Option<U>): Stream<U> {
     return <EmptyStream<U>>emptyStream
   }
 
@@ -668,7 +678,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * concatenated.
    * This is the monadic bind.
    */
-  flatMap<U>(mapper: (v: T) => Stream<U>): Stream<U> {
+  flatMap<U>(_mapper: (v: T) => Stream<U>): Stream<U> {
     return <EmptyStream<U>>emptyStream
   }
 
@@ -676,7 +686,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Returns true if the predicate returns true for all the
    * elements in the collection.
    */
-  allMatch(predicate: (v: T) => boolean): boolean {
+  allMatch(_predicate: (v: T) => boolean): boolean {
     return true
   }
 
@@ -684,7 +694,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * Returns true if there the predicate returns true for any
    * element in the collection.
    */
-  anyMatch(predicate: (v: T) => boolean): boolean {
+  anyMatch(_predicate: (v: T) => boolean): boolean {
     return false
   }
 
@@ -695,7 +705,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    */
   filter<U extends T>(predicate: (v: T) => v is U): Stream<U>
   filter(predicate: (v: T) => boolean): Stream<T>
-  filter(predicate: (v: T) => boolean): Stream<T> {
+  filter(_predicate: (v: T) => boolean): Stream<T> {
     return this
   }
 
@@ -710,7 +720,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsStream.sortOn]]
    */
-  sortBy(compare: (v1: T, v2: T) => Ordering): Stream<T> {
+  sortBy(_compare: (v1: T, v2: T) => Ordering): Stream<T> {
     return this
   }
 
@@ -731,7 +741,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * also see [[ConsStream.sortBy]]
    */
   sortOn(
-    ...getKeys: Array<ToOrderable<T> | { desc: ToOrderable<T> }>
+    ..._getKeys: Array<ToOrderable<T> | DescendingOrderable<T>>
   ): Stream<T> {
     return this
   }
@@ -743,14 +753,14 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,1,2,3,2,3,1).distinctBy(x => x);
    *     => Stream.of(1,2,3)
    */
-  distinctBy<U>(keyExtractor: (x: T) => U & WithEquality): Stream<T> {
+  distinctBy<U>(_keyExtractor: (x: T) => U & WithEquality): Stream<T> {
     return this
   }
 
   /**
    * Call a function for element in the collection.
    */
-  forEach(fn: (v: T) => void): Stream<T> {
+  forEach(_fn: (v: T) => void): Stream<T> {
     return this
   }
 
@@ -770,7 +780,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsStream.minOn]]
    */
-  minBy(compare: (v1: T, v2: T) => Ordering): Option<T> {
+  minBy(_compare: (v1: T, v2: T) => Ordering): Option<T> {
     return Option.none<T>()
   }
 
@@ -784,7 +794,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsStream.minBy]]
    */
-  minOn(getOrderable: ToOrderable<T>): Option<T> {
+  minOn(_getOrderable: ToOrderable<T>): Option<T> {
     return Option.none<T>()
   }
 
@@ -794,7 +804,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsStream.maxOn]]
    */
-  maxBy(compare: (v1: T, v2: T) => Ordering): Option<T> {
+  maxBy(_compare: (v1: T, v2: T) => Ordering): Option<T> {
     return Option.none<T>()
   }
 
@@ -808,7 +818,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsStream.maxBy]]
    */
-  maxOn(getOrderable: ToOrderable<T>): Option<T> {
+  maxOn(_getOrderable: ToOrderable<T>): Option<T> {
     return Option.none<T>()
   }
 
@@ -820,7 +830,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3).sumOn(x=>x)
    *     => 6
    */
-  sumOn(getNumber: (v: T) => number): number {
+  sumOn(_getNumber: (v: T) => number): number {
     return 0
   }
 
@@ -843,7 +853,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3).scanLeft(0, (soFar,cur)=>soFar+cur)
    *     => Stream.of(0,1,3,6)
    */
-  scanLeft<U>(init: U, fn: (soFar: U, cur: T) => U): Stream<U> {
+  scanLeft<U>(init: U, _fn: (soFar: U, cur: T) => U): Stream<U> {
     return new ConsStream(
       init,
       Lazy.of(() => <EmptyStream<U>>emptyStream)
@@ -859,7 +869,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3).scanRight(0, (cur,soFar)=>soFar+cur)
    *     => Stream.of(6,5,3,0)
    */
-  scanRight<U>(init: U, fn: (cur: T, soFar: U) => U): Stream<U> {
+  scanRight<U>(init: U, _fn: (cur: T, soFar: U) => U): Stream<U> {
     return new ConsStream(
       init,
       Lazy.of(() => <EmptyStream<U>>emptyStream)
@@ -873,7 +883,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Vector.of(1,2,3).mkString(", ")
    *     => "1, 2, 3"
    */
-  mkString(separator: string): string {
+  mkString(_separator: string): string {
     return ""
   }
 
@@ -903,7 +913,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3).toMap(x=>[x.toString(), x])
    *     => HashMap.of(["1",1], ["2",2], ["3",3])
    */
-  toMap<K, V>(converter: (x: T) => [K & WithEquality, V]): HashMap<K, V> {
+  toMap<K, V>(_converter: (x: T) => [K & WithEquality, V]): HashMap<K, V> {
     return HashMap.empty<K, V>()
   }
 
@@ -915,7 +925,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    *     Stream.of(1,2,3,3,4).toSet(x=>x)
    *     => HashSet.of(1,2,3,4)
    */
-  toSet<K>(converter: (x: T) => K & WithEquality): HashSet<K> {
+  toSet<K>(_converter: (x: T) => K & WithEquality): HashSet<K> {
     return HashSet.empty<K>()
   }
 
@@ -940,7 +950,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
    * in memory.
    */
   equals(other: Stream<T & WithEquality>): boolean {
-    if (!other) {
+    if (!other || !other.isEmpty) {
       return false
     }
     return other.isEmpty()
@@ -955,6 +965,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
     return 1
   }
 
+  /** The representation Node's `util.inspect` prints; for the empty collection this is trivial. */
   [inspect](): string {
     return this.toString()
   }
@@ -968,6 +979,7 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
     return "[]"
   }
 }
+// jscpd:ignore-end
 
 /**
  * ConsStream holds a value and a lazy pointer to a next element,
@@ -977,32 +989,45 @@ export class EmptyStream<T extends ToString> implements Seq<T> {
  * "static methods" available through [[StreamStatic]]
  * @param T the item type
  */
+// jscpd:ignore-start: Stream and LinkedList implement the same Seq contract, one lazy and one strict, and share no base class; a shared base class would change the public class hierarchy
 export class ConsStream<T> implements Seq<T> {
   /**
    * @hidden
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   readonly className: "ConsStream" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
    * @hidden
    */
-  public constructor(protected value: T, protected _tail: Lazy<Stream<T>>) {}
+  public constructor(
+    /** The held value. */
+    protected value: T,
+    /** The rest of the sequence. */
+    protected _tail: Lazy<Stream<T>>
+  ) {}
 
+  /**
+   * Visits the elements of `stream` from the first one, for as long as
+   * `proceed` returns true, and returns the part of the stream where it
+   * stopped. A tail is only evaluated once `proceed` accepted its element.
+   */
+  protected static walkWhile<T>(
+    stream: Stream<T>,
+    proceed: (cur: ConsStream<T>, index: number) => boolean
+  ): Stream<T> {
+    let curItem = stream,
+      index = 0
+    while (!curItem.isEmpty() && proceed(<ConsStream<T>>curItem, index++)) {
+      curItem = (<ConsStream<T>>curItem)._tail.get()
+    }
+    return curItem
+  }
   /**
    * Implementation of the Iterator interface.
    */
   [Symbol.iterator](): Iterator<T> {
-    let item: Stream<T> = this
-    return {
-      next(): IteratorResult<T> {
-        if (item.isEmpty()) {
-          return { done: true, value: <any>undefined }
-        }
-        const value = item.head().get()
-        item = item.tail().get()
-        return { done: false, value }
-      }
-    }
+    return SeqHelpers.iterateSeq(this)
   }
 
   /**
@@ -1024,7 +1049,7 @@ export class ConsStream<T> implements Seq<T> {
    * Get the length of the collection.
    */
   length(): number {
-    return this.foldLeft(0, (n, ignored) => n + 1)
+    return this.foldLeft(0, (n, _ignored) => n + 1)
   }
 
   /**
@@ -1065,14 +1090,12 @@ export class ConsStream<T> implements Seq<T> {
    * Option.None if it's empty.
    */
   last(): Some<T> {
-    let curItem: Stream<T> = this
-    while (true) {
-      const item = (<ConsStream<T>>curItem).value
-      curItem = (<ConsStream<T>>curItem)._tail.get()
-      if (curItem.isEmpty()) {
-        return Option.some(item)
-      }
-    }
+    let item: T
+    ConsStream.walkWhile(this, cur => {
+      item = cur.value
+      return true
+    })
+    return Option.some(item)
   }
 
   /**
@@ -1085,17 +1108,15 @@ export class ConsStream<T> implements Seq<T> {
    * for random access!
    */
   get(idx: number): Option<T> {
-    let curItem: Stream<T> = this
-    let i = 0
-    while (!curItem.isEmpty()) {
-      if (i === idx) {
-        const item = curItem.value
-        return Option.of(item)
+    let found = Option.none<T>()
+    ConsStream.walkWhile(this, (cur, i) => {
+      if (i !== idx) {
+        return true
       }
-      curItem = curItem._tail.get()
-      ++i
-    }
-    return Option.none<T>()
+      found = Option.of(cur.value)
+      return false
+    })
+    return found
   }
 
   /**
@@ -1104,15 +1125,15 @@ export class ConsStream<T> implements Seq<T> {
    * Option.None otherwise.
    */
   find(predicate: (v: T) => boolean): Option<T> {
-    let curItem: Stream<T> = this
-    while (!curItem.isEmpty()) {
-      const item = curItem.value
-      if (predicate(item)) {
-        return Option.of(item)
+    let found = Option.none<T>()
+    ConsStream.walkWhile(this, cur => {
+      if (!predicate(cur.value)) {
+        return true
       }
-      curItem = curItem._tail.get()
-    }
-    return Option.none<T>()
+      found = Option.of(cur.value)
+      return false
+    })
+    return found
   }
 
   /**
@@ -1120,7 +1141,7 @@ export class ConsStream<T> implements Seq<T> {
    * false otherwise.
    */
   contains(v: T & WithEquality): boolean {
-    return this.find((x) => areEqual(x, v)).isSome()
+    return this.find(x => areEqual(x, v)).isSome()
   }
 
   /**
@@ -1170,12 +1191,7 @@ export class ConsStream<T> implements Seq<T> {
    * returns the empty collection.
    */
   drop(n: number): Stream<T> {
-    let i = n
-    let curItem: Stream<T> = this
-    while (i-- > 0 && !curItem.isEmpty()) {
-      curItem = curItem._tail.get()
-    }
-    return curItem
+    return ConsStream.walkWhile(this, (_cur, i) => i < n)
   }
 
   /**
@@ -1184,11 +1200,7 @@ export class ConsStream<T> implements Seq<T> {
    * after that point are retained.
    */
   dropWhile(predicate: (x: T) => boolean): Stream<T> {
-    let curItem: Stream<T> = this
-    while (!curItem.isEmpty() && predicate(curItem.value)) {
-      curItem = curItem._tail.get()
-    }
-    return curItem
+    return ConsStream.walkWhile(this, cur => predicate(cur.value))
   }
 
   /**
@@ -1242,11 +1254,10 @@ export class ConsStream<T> implements Seq<T> {
    */
   foldLeft<U>(zero: U, fn: (soFar: U, cur: T) => U): U {
     let r = zero
-    let curItem: Stream<T> = this
-    while (!curItem.isEmpty()) {
-      r = fn(r, curItem.value)
-      curItem = curItem._tail.get()
-    }
+    ConsStream.walkWhile(this, cur => {
+      r = fn(r, cur.value)
+      return true
+    })
     return r
   }
 
@@ -1283,8 +1294,8 @@ export class ConsStream<T> implements Seq<T> {
    * iterables)
    */
   zip<U>(other: Iterable<U>): Stream<[T, U]> {
-    const otherIterator = other[Symbol.iterator]()
-    let otherCurItem = otherIterator.next()
+    const otherIterator = other[Symbol.iterator](),
+      otherCurItem = otherIterator.next()
 
     if (this.isEmpty() || otherCurItem.done) {
       return <EmptyStream<[T, U]>>emptyStream
@@ -1355,13 +1366,14 @@ export class ConsStream<T> implements Seq<T> {
    *     Stream.of(1,2,3,4).partition(x => x%2===0)
    *     => [Stream.of(2,4),Stream.of(1,3)]
    */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [Stream<U>, Stream<Exclude<T, U>>]
   partition(predicate: (x: T) => boolean): [Stream<T>, Stream<T>]
   partition(predicate: (v: T) => boolean): [Stream<T>, Stream<T>] {
     // goes twice over the list, but since we want a lazy behavior...
-    return [this.filter(predicate), this.filter((x) => !predicate(x))]
+    return [this.filter(predicate), this.filter(x => !predicate(x))]
   }
 
   /**
@@ -1415,6 +1427,7 @@ export class ConsStream<T> implements Seq<T> {
   /*
    * Append multiple elements at the end of this Stream.
    */
+  /** A copy with the elements appended at the end. */
   appendAll(elts: Iterable<T>): Stream<T> {
     return this.appendStream(Stream.ofIterable(elts))
   }
@@ -1425,6 +1438,7 @@ export class ConsStream<T> implements Seq<T> {
    *     Stream.of(1,2,3,4,3,2,1).removeAll([2,4])
    *     => Stream.of(1,3,3,1)
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   removeAll(elts: Iterable<T & WithEquality>): Stream<T> {
     return <Stream<T>>(<any>SeqHelpers.removeAll(this, elts))
   }
@@ -1452,6 +1466,7 @@ export class ConsStream<T> implements Seq<T> {
    * the streams would interact with one another.
    * It also breaks the cycle() function.
    */
+  /** A stream with the other stream appended at the end. */
   appendStream(elts: Stream<T>): Stream<T> {
     const tail = this._tail.get()
     return new ConsStream(
@@ -1488,6 +1503,7 @@ export class ConsStream<T> implements Seq<T> {
     return this._cycle(this)
   }
 
+  /** Repeats the stream endlessly. */
   private _cycle(toRepeat: Stream<T>): Stream<T> {
     const tail = this._tail.get()
     return new ConsStream(
@@ -1542,7 +1558,7 @@ export class ConsStream<T> implements Seq<T> {
    * elements in the collection.
    */
   allMatch(predicate: (v: T) => boolean): boolean {
-    return this.find((x) => !predicate(x)).isNone()
+    return this.find(x => !predicate(x)).isNone()
   }
 
   /**
@@ -1601,7 +1617,7 @@ export class ConsStream<T> implements Seq<T> {
    * also see [[ConsStream.sortBy]]
    */
   sortOn(
-    ...getKeys: Array<ToOrderable<T> | { desc: ToOrderable<T> }>
+    ...getKeys: Array<ToOrderable<T> | DescendingOrderable<T>>
   ): Stream<T> {
     return <Stream<T>>SeqHelpers.sortOn<T>(this, getKeys)
   }
@@ -1621,11 +1637,10 @@ export class ConsStream<T> implements Seq<T> {
    * Call a function for element in the collection.
    */
   forEach(fn: (v: T) => void): Stream<T> {
-    let curItem: Stream<T> = this
-    while (!curItem.isEmpty()) {
-      fn(curItem.value)
-      curItem = curItem._tail.get()
-    }
+    ConsStream.walkWhile(this, cur => {
+      fn(cur.value)
+      return true
+    })
     return this
   }
 
@@ -1749,16 +1764,13 @@ export class ConsStream<T> implements Seq<T> {
    */
   mkString(separator: string): string {
     let r = ""
-    let curItem: Stream<T> = this
-    let isNotFirst = false
-    while (!curItem.isEmpty()) {
-      if (isNotFirst) {
+    ConsStream.walkWhile(this, (cur, i) => {
+      if (i > 0) {
         r += separator
       }
-      r += toStringHelper(curItem.value, { quoteStrings: false })
-      curItem = curItem._tail.get()
-      isNotFirst = true
-    }
+      r += toStringHelper(cur.value, { quoteStrings: false })
+      return true
+    })
     return r
   }
 
@@ -1767,12 +1779,11 @@ export class ConsStream<T> implements Seq<T> {
    * Don't do it on an infinite stream!
    */
   toArray(): T[] {
-    let r: T[] = []
-    let curItem: Stream<T> = this
-    while (!curItem.isEmpty()) {
-      r.push(curItem.value)
-      curItem = curItem._tail.get()
-    }
+    const r: T[] = []
+    ConsStream.walkWhile(this, cur => {
+      r.push(cur.value)
+      return true
+    })
     return r
   }
 
@@ -1830,6 +1841,7 @@ export class ConsStream<T> implements Seq<T> {
     return converter(this)
   }
 
+  /** The value of the property of every element. */
   pluck<K extends keyof T>(key: K): Seq<T[K]> {
     return SeqHelpers.pluck(this, key) // Stream.of(...this.ma);
   }
@@ -1839,6 +1851,8 @@ export class ConsStream<T> implements Seq<T> {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // raw-null-guard: undefined is a legitimate element, equal only to undefined, and null is a different element
+  // any-boundary: the shared empty instance serves every element type
   equals(other: Stream<T & WithEquality>): boolean {
     if (<any>other === this) {
       return true
@@ -1847,33 +1861,28 @@ export class ConsStream<T> implements Seq<T> {
       return false
     }
     contractTrueEquality("Stream.equals", this, other)
-    let myVal: Stream<T> = this
-    let hisVal = other
-    while (true) {
-      if (myVal.isEmpty() !== hisVal.isEmpty()) {
+    let hisVal = other,
+      different = false
+    ConsStream.walkWhile(this, cur => {
+      if (hisVal.isEmpty()) {
+        different = true
         return false
       }
-      if (myVal.isEmpty()) {
-        // they are both empty, end of the stream
-        return true
-      }
-      const myHead = myVal.value
-      const hisHead = (<ConsStream<T>>hisVal).value
-
+      const myHead = cur.value,
+        hisHead = (<ConsStream<T>>hisVal).value
       if ((myHead === undefined) !== (hisHead === undefined)) {
+        different = true
         return false
       }
-      if (myHead === undefined || hisHead === undefined) {
-        // they are both undefined, the || is for TS's flow analysis
-        // so he realizes none of them is undefined after this.
-        continue
-      }
-      if (!areEqual(myHead, hisHead)) {
+      // when both heads are undefined they are equal: go on to the tails
+      if (myHead !== undefined && !areEqual(myHead, hisHead)) {
+        different = true
         return false
       }
-      myVal = myVal._tail.get()
       hisVal = (<ConsStream<T & WithEquality>>hisVal)._tail.get()
-    }
+      return true
+    })
+    return !different && hisVal.isEmpty()
   }
 
   /**
@@ -1883,14 +1892,14 @@ export class ConsStream<T> implements Seq<T> {
    */
   hashCode(): number {
     let hash = 1
-    let curItem: Stream<T> = this
-    while (!curItem.isEmpty()) {
-      hash = 31 * hash + getHashCode(curItem.value)
-      curItem = curItem._tail.get()
-    }
+    ConsStream.walkWhile(this, cur => {
+      hash = 31 * hash + getHashCode(cur.value)
+      return true
+    })
     return hash
   }
 
+  /** The representation Node's `util.inspect` prints. */
   [inspect](): string {
     return this.toString()
   }
@@ -1901,26 +1910,22 @@ export class ConsStream<T> implements Seq<T> {
    * Also see [[ConsStream.mkString]]
    */
   toString(): string {
-    let curItem: Stream<T> = this
     let result = "Stream("
-
-    while (!curItem.isEmpty()) {
-      result += toStringHelper(curItem.value)
-      const tail: Lazy<Stream<T>> = curItem._tail
-      if (!tail.isEvaluated()) {
-        result += ", ?"
-        break
+    ConsStream.walkWhile(this, (cur, i) => {
+      result += (i > 0 ? ", " : "") + toStringHelper(cur.value)
+      if (cur._tail.isEvaluated()) {
+        return true
       }
-      curItem = tail.get()
-      if (!curItem.isEmpty()) {
-        result += ", "
-      }
-    }
-
+      result += ", ?"
+      return false
+    })
     return result + ")"
   }
 }
+// jscpd:ignore-end
 
+/** The one empty stream. */
+// any-boundary: the shared empty instance serves every element type
 const emptyStream = new EmptyStream<any>()
 
 /**

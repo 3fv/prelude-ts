@@ -1,4 +1,9 @@
-import { WithEquality, Ordering, ToOrderable } from "./Comparison.js"
+import {
+  WithEquality,
+  Ordering,
+  ToOrderable,
+  DescendingOrderable
+} from "./comparison.js"
 import { HashMap } from "./HashMap.js"
 import { HashSet } from "./HashSet.js"
 import { Option } from "./Option.js"
@@ -138,7 +143,7 @@ export interface Seq<T extends ToString> extends Collection<T> {
    *
    * also see [[Seq.sortBy]]
    */
-  sortOn(...getKeys: Array<ToOrderable<T> | { desc: ToOrderable<T> }>): Seq<T>
+  sortOn(...getKeys: Array<ToOrderable<T> | DescendingOrderable<T>>): Seq<T>
 
   /**
    * Prepend an element at the beginning of the collection.

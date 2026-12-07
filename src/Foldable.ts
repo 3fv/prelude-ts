@@ -1,5 +1,6 @@
 import { Option } from "./Option.js"
 
+/** A value which can be folded into one value from the left. */
 export interface Foldable<T> {
   /**
    * Reduces the collection to a single value using the

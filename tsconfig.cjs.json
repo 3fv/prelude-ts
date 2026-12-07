@@ -4,8 +4,8 @@
     "rootDir": "src",
     "outDir": "lib/cjs",
     "module": "commonjs",
-    "moduleResolution": "node",
-    "ignoreDeprecations": "5.0"
+    "moduleResolution": "bundler",
+    "tsBuildInfoFile": "build/tsbuildinfo/cjs.tsbuildinfo"
   },
   "include": ["src"]
 }
