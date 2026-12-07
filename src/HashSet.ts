@@ -13,13 +13,13 @@ import {
   Ordering,
   ToOrderable,
   WithEquality
-} from "./Comparison.js"
-import * as SeqHelpers from "./SeqHelpers.js"
-import { contractTrueEquality } from "./Contract.js"
+} from "./comparison.js"
+import * as SeqHelpers from "./seqHelpers.js"
+import { contractTrueEquality } from "./contract.js"
 import { inspect } from "./Value.js"
 import { ToString } from "./ToString.js"
-import { toStringHelper } from "./toStringHelper.js"
-import hamt from "./internal/hamt_plus/hamt"
+import { toStringHelper } from "./toStringUtils.js"
+import hamt from "./internal/hamt-plus/hamt.js"
 // const hamt: any = require("hamt_plus");
 
 /**
@@ -30,7 +30,9 @@ import hamt from "./internal/hamt_plus/hamt"
 export class HashSet<T extends ToString> implements ISet<T> {
   /**
    * @hidden
+   * @param hamt the persistent hash trie holding the entries
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   protected constructor(protected hamt: any) {}
 
   /**
@@ -94,41 +96,21 @@ export class HashSet<T extends ToString> implements ISet<T> {
     return new HashSet<T>(this.hamt.set(elt, elt))
   }
 
+  /** Adds the elements of an array to the set. */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   protected addAllArray(elts: Array<T & WithEquality>): HashSet<T> {
-    return new HashSet<T>(
-      this.hamt.mutate((h: any) => {
-        if (elts.length > 0) {
-          contractTrueEquality("Error building a HashSet", elts[0])
-        }
-        for (const val of elts) {
-          h.set(val, val)
-        }
-      })
-    )
+    return new HashSet<T>(this.hamt.mutate(addArrayToTrie(elts)))
   }
 
   /**
    * Add multiple elements to this set.
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   addAll(elts: Iterable<T & WithEquality>): HashSet<T> {
     if (Array.isArray(elts)) {
       return this.addAllArray(elts)
     }
-    return new HashSet<T>(
-      this.hamt.mutate((h: any) => {
-        let checkedEq = false
-        const iterator = elts[Symbol.iterator]()
-        let curItem = iterator.next()
-        if (!curItem.done && curItem.value && !checkedEq) {
-          contractTrueEquality("Error building a HashSet", curItem.value)
-          checkedEq = true
-        }
-        while (!curItem.done) {
-          h.set(curItem.value, curItem.value)
-          curItem = iterator.next()
-        }
-      })
-    )
+    return new HashSet<T>(this.hamt.mutate(addIterableToTrie(elts)))
   }
 
   /**
@@ -146,7 +128,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    */
   map<U>(mapper: (v: T) => U & WithEquality): HashSet<U> {
     return this.hamt.fold(
-      (acc: HashSet<U>, value: T & WithEquality, key: T & WithEquality) => {
+      (acc: HashSet<U>, value: T & WithEquality, _key: T & WithEquality) => {
         return acc.add(mapper(value))
       },
       HashSet.empty()
@@ -165,7 +147,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    */
   mapOption<U>(mapper: (v: T) => Option<U & WithEquality>): HashSet<U> {
     return this.hamt.fold(
-      (acc: HashSet<U>, value: T & WithEquality, key: T & WithEquality) => {
+      (acc: HashSet<U>, value: T & WithEquality, _key: T & WithEquality) => {
         const val = mapper(value)
         return val.isSome() ? acc.add(val.get()) : acc
       },
@@ -177,11 +159,8 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * Call a function for element in the collection.
    */
   forEach(fun: (x: T) => void): HashSet<T> {
-    const iterator: Iterator<T> = this.hamt.values()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      fun(curItem.value)
-      curItem = iterator.next()
+    for (const value of this.hamt.values()) {
+      fun(value)
     }
     return this
   }
@@ -204,20 +183,16 @@ export class HashSet<T extends ToString> implements ISet<T> {
    */
   filter<U extends T>(fn: (v: T) => v is U): HashSet<U>
   filter(predicate: (v: T) => boolean): HashSet<T>
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   filter(predicate: (v: T) => boolean): HashSet<T> {
     return new HashSet<T>(
-      hamt
-        .make({ hash: this.hamt._config.hash, keyEq: this.hamt._config.keyEq })
-        .mutate((h: any) => {
-          const iterator: Iterator<T> = this.hamt.values()
-          let curItem = iterator.next()
-          while (!curItem.done) {
-            if (predicate(curItem.value)) {
-              h.set(curItem.value, curItem.value)
-            }
-            curItem = iterator.next()
+      this.hamt.emptyLike().mutate((h: any) => {
+        for (const value of this.hamt.values()) {
+          if (predicate(value)) {
+            h.set(value, value)
           }
-        })
+        }
+      })
     )
   }
 
@@ -235,13 +210,10 @@ export class HashSet<T extends ToString> implements ISet<T> {
    *     => Option.none<number>()
    */
   findAny(predicate: (v: T) => boolean): Option<T> {
-    const iterator: Iterator<T> = this.hamt.values()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (predicate(curItem.value)) {
-        return Option.of(curItem.value)
+    for (const value of this.hamt.values()) {
+      if (predicate(value)) {
+        return Option.of(value)
       }
-      curItem = iterator.next()
     }
     return Option.none<T>()
   }
@@ -277,7 +249,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    */
   foldLeft<U>(zero: U, fn: (soFar: U, cur: T) => U): U {
     return this.hamt.fold(
-      (acc: U, v: T & WithEquality, k: T & WithEquality) => fn(acc, v),
+      (acc: U, v: T & WithEquality, _k: T & WithEquality) => fn(acc, v),
       zero
     )
   }
@@ -359,9 +331,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * return Some of its value, otherwise return None.
    */
   single(): Option<T> {
-    return this.hamt.size === 1
-      ? Option.of(this.hamt.keys().next().value)
-      : Option.none()
+    return SeqHelpers.singleOf(this.hamt.size, () => this.hamt.keys())
   }
 
   /**
@@ -376,6 +346,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * between this set and the other Set passed as parameter.
    * also see [[HashSet.intersect]]
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   diff(elts: ISet<T & WithEquality>): HashSet<T> {
     return new HashSet<T>(
       this.hamt.fold(
@@ -392,6 +363,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * (the elements which are common to both sets)
    * also see [[HashSet.diff]]
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   intersect(other: ISet<T & WithEquality>): HashSet<T> {
     return new HashSet<T>(
       this.hamt.fold(
@@ -402,6 +374,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
     )
   }
 
+  /** Tells whether every element of this set is in the other set. */
   isSubsetOf(other: ISet<T & WithEquality>): boolean {
     return this.allMatch((x: T) => other.contains(<T & WithEquality>x))
   }
@@ -429,13 +402,10 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * elements in the collection.
    */
   allMatch(predicate: (v: T) => boolean): boolean {
-    const iterator: Iterator<T> = this.hamt.values()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (!predicate(curItem.value)) {
+    for (const value of this.hamt.values()) {
+      if (!predicate(value)) {
         return false
       }
-      curItem = iterator.next()
     }
     return true
   }
@@ -445,13 +415,10 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * element in the collection.
    */
   anyMatch(predicate: (v: T) => boolean): boolean {
-    const iterator: Iterator<T> = this.hamt.values()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (predicate(curItem.value)) {
+    for (const value of this.hamt.values()) {
+      if (predicate(value)) {
         return true
       }
-      curItem = iterator.next()
     }
     return false
   }
@@ -464,25 +431,20 @@ export class HashSet<T extends ToString> implements ISet<T> {
    *
    * also see [[HashSet.arrangeBy]]
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   groupBy<C>(classifier: (v: T) => C & WithEquality): HashMap<C, HashSet<T>> {
     // make a singleton set with the same equality as this
-    const singletonHamtSet = (v: T) =>
-      hamt
-        .make({
-          hash: this.hamt._config.hash,
-          keyEq: this.hamt._config.keyEq
-        })
-        .set(v, v)
-    // merge two mutable hamt sets, but I know the second has only 1 elt
-    const mergeSets = (v1: any, v2: any) => {
-      const k = v2.keys().next().value
-      v1.set(k, k)
-      return v1
-    }
+    const singletonHamtSet = (v: T) => this.hamt.emptyLike().set(v, v),
+      // merge two mutable hamt sets, but I know the second has only 1 elt
+      mergeSets = (v1: any, v2: any) => {
+        const k = v2.keys().next().value
+        v1.set(k, k)
+        return v1
+      }
     return this.hamt
       .fold(
         // fold operation: combine a new value from the set with the accumulator
-        (acc: HashMap<C, any>, v: T & WithEquality, k: T & WithEquality) =>
+        (acc: HashMap<C, any>, v: T & WithEquality, _k: T & WithEquality) =>
           acc.putWithMerge(
             classifier(v),
             singletonHamtSet(v).beginMutation(),
@@ -500,6 +462,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
    *
    * also see [[HashSet.groupBy]]
    */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
   arrangeBy<K>(getKey: (v: T) => K & WithEquality): Option<HashMap<K, T>> {
     return SeqHelpers.arrangeBy<T, K>(this, getKey)
   }
@@ -514,32 +477,18 @@ export class HashSet<T extends ToString> implements ISet<T> {
    *     HashSet.of(1,2,3,4).partition(x => x%2===0)
    *     => [HashSet.of(2,4), HashSet.of(1,3)]
    */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [HashSet<U>, HashSet<Exclude<T, U>>]
   partition(predicate: (x: T) => boolean): [HashSet<T>, HashSet<T>]
   partition(predicate: (v: T) => boolean): [HashSet<T>, HashSet<T>] {
-    let r1 = hamt
-      .make({
-        hash: this.hamt._config.hash,
-        keyEq: this.hamt._config.keyEq
-      })
-      .beginMutation()
-    let r2 = hamt
-      .make({
-        hash: this.hamt._config.hash,
-        keyEq: this.hamt._config.keyEq
-      })
-      .beginMutation()
-    const iterator: Iterator<T & WithEquality> = this.hamt.values()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (predicate(curItem.value)) {
-        r1.set(curItem.value, curItem.value)
-      } else {
-        r2.set(curItem.value, curItem.value)
-      }
-      curItem = iterator.next()
+    const r1 = this.hamt.emptyLike().beginMutation(),
+      r2 = this.hamt.emptyLike().beginMutation(),
+      values: Iterable<T & WithEquality> = this.hamt.values()
+    for (const value of values) {
+      const target = predicate(value) ? r1 : r2
+      target.set(value, value)
     }
     return [new HashSet<T>(r1), new HashSet<T>(r2)]
   }
@@ -595,6 +544,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
   maxOn(getOrderable: ToOrderable<T>): Option<T> {
     return SeqHelpers.maxOn(this, getOrderable)
   }
+  // jscpd:ignore-end
 
   /**
    * Call the function you give for each element in the collection
@@ -644,6 +594,8 @@ export class HashSet<T extends ToString> implements ISet<T> {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // raw-null-guard: an absent element reads as undefined
+  // any-boundary: the shared empty instance serves every element type
   equals(other: HashSet<T>): boolean {
     if (<any>other === this) {
       return true
@@ -664,12 +616,9 @@ export class HashSet<T extends ToString> implements ISet<T> {
     const keys: Array<T & WithEquality> = Array.from<T & WithEquality>(
       this.hamt.keys()
     )
-    for (let k of keys) {
+    for (const k of keys) {
       const hisVal: (T & WithEquality) | null | undefined = other.hamt.get(k)
       if (hisVal === undefined) {
-        return false
-      }
-      if (!areEqual(k, hisVal)) {
         return false
       }
     }
@@ -684,7 +633,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
   hashCode(): number {
     return this.hamt.fold(
       (acc: number, value: T & WithEquality, key: T & WithEquality) =>
-        getHashCode(key),
+        acc + getHashCode(key),
       0
     )
   }
@@ -707,6 +656,7 @@ export class HashSet<T extends ToString> implements ISet<T> {
     )
   }
 
+  /** The representation Node's `util.inspect` prints. */
   [inspect](): string {
     return this.toString()
   }
@@ -730,8 +680,13 @@ export class HashSet<T extends ToString> implements ISet<T> {
   }
 }
 
+/** A set updated in place, used while a set is being built. */
 export class MutableHashSet<T> extends HashSet<T> {
-  protected constructor(h: any = hamt.make()) {
+  /**
+   * Creates the instance; callers use the static factories.
+   */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
+  protected constructor(h: any = hamt.create()) {
     super(h)
   }
 
@@ -763,15 +718,9 @@ export class MutableHashSet<T> extends HashSet<T> {
   /**
    * @inheritDoc
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   protected addAllArray(elts: Array<T & WithEquality>): HashSet<T> {
-    this.hamt = this.hamt.mutate((h: any) => {
-      if (elts.length > 0) {
-        contractTrueEquality("Error building a HashSet", elts[0])
-      }
-      for (const val of elts) {
-        h.set(val, val)
-      }
-    })
+    this.hamt = this.hamt.mutate(addArrayToTrie(elts))
     return this
   }
 
@@ -786,24 +735,13 @@ export class MutableHashSet<T> extends HashSet<T> {
   /**
    * @inheritDoc
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   addAll(elts: Iterable<T & WithEquality>): HashSet<T> {
     if (Array.isArray(elts)) {
       return this.addAllArray(elts)
     }
 
-    this.hamt = this.hamt.mutate((h: any) => {
-      let checkedEq = false
-      const iterator = elts[Symbol.iterator]()
-      let curItem = iterator.next()
-      if (!curItem.done && curItem.value && !checkedEq) {
-        contractTrueEquality("Error building a HashSet", curItem.value)
-        checkedEq = true
-      }
-      while (!curItem.done) {
-        h.set(curItem.value, curItem.value)
-        curItem = iterator.next()
-      }
-    })
+    this.hamt = this.hamt.mutate(addIterableToTrie(elts))
     return this
   }
 
@@ -818,6 +756,7 @@ export class MutableHashSet<T> extends HashSet<T> {
   /**
    * @inheritDoc
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   removeAll(elts: Iterable<T & WithEquality>): HashSet<T> {
     this.hamt = this.hamt.fold(
       (acc: any, v: T & WithEquality, k: T & WithEquality) =>
@@ -835,11 +774,18 @@ export class MutableHashSet<T> extends HashSet<T> {
 // because i don't know how to get the hash & keyset
 // functions for the keys without a key value to get
 // the functions from
+/** The set without elements; there is one shared instance. */
 class EmptyHashSet<T> extends HashSet<T> {
+  /**
+   * Creates the shared empty instance.
+   *
+   * @param add the add
+   */
   constructor() {
     super({}) // we must override all the functions
   }
 
+  /** A set with the element added; for the empty collection this is trivial. */
   add(elt: T & WithEquality): HashSet<T> {
     contractTrueEquality("Error building a HashSet", elt)
     if (!elt) {
@@ -848,7 +794,7 @@ class EmptyHashSet<T> extends HashSet<T> {
       // if we should use '===' or 'equals'
       return new HashSet<T>(
         hamt
-          .make({
+          .create({
             hash: (v: T & HasEquals) => getHashCode(v),
             keyEq: (a: T & HasEquals, b: T & HasEquals) => areEqual(a, b)
           })
@@ -860,134 +806,203 @@ class EmptyHashSet<T> extends HashSet<T> {
     if (hasEquals(elt)) {
       return new HashSet<T>(
         hamt
-          .make({
+          .create({
             hash: (v: T & HasEquals) => v.hashCode(),
             keyEq: (a: T & HasEquals, b: T & HasEquals) => a.equals(b)
           })
           .set(elt, elt)
       )
     }
-    return new HashSet<T>(hamt.make().set(elt, elt))
+    return new HashSet<T>(hamt.create().set(elt, elt))
   }
 
+  /** A set with all the elements added; for the empty collection this is trivial. */
   addAll(elts: Iterable<T & WithEquality>): HashSet<T> {
-    const it = elts[Symbol.iterator]()
-    let curItem = it.next()
+    const it = elts[Symbol.iterator](),
+      curItem = it.next()
     if (curItem.done) {
       return <EmptyHashSet<T>>emptyHashSet
     }
     return this.add(curItem.value).addAll({ [Symbol.iterator]: () => it })
   }
 
-  contains(elt: T & WithEquality): boolean {
+  /** Tells whether the collection holds the element; for the empty collection this is trivial. */
+  contains(_elt: T & WithEquality): boolean {
     return false
   }
 
-  map<U>(mapper: (v: T) => U & WithEquality): HashSet<U> {
+  /** Transforms every element with the function; for the empty collection this is trivial. */
+  map<U>(_mapper: (v: T) => U & WithEquality): HashSet<U> {
     return <EmptyHashSet<U>>emptyHashSet
   }
 
-  mapOption<U>(mapper: (v: T) => Option<U & WithEquality>): HashSet<U> {
+  /** Transforms every element with the function and keeps the values it returns; for the empty collection this is trivial. */
+  mapOption<U>(_mapper: (v: T) => Option<U & WithEquality>): HashSet<U> {
     return <EmptyHashSet<U>>emptyHashSet
   }
 
-  forEach(fun: (x: T) => void): HashSet<T> {
+  /** Calls the function for every element, then returns the collection; for the empty collection this is trivial. */
+  forEach(_fun: (x: T) => void): HashSet<T> {
     return this
   }
 
+  /** Keeps the elements which satisfy the predicate; for the empty collection this is trivial. */
   filter<U extends T>(fn: (v: T) => v is U): HashSet<U>
   filter(predicate: (v: T) => boolean): HashSet<T>
-  filter(predicate: (v: T) => boolean): HashSet<T> {
+  filter(_predicate: (v: T) => boolean): HashSet<T> {
     return this
   }
 
-  findAny(predicate: (v: T) => boolean): Option<T> {
+  /** An element which satisfies the predicate, if any; for the empty collection this is trivial. */
+  findAny(_predicate: (v: T) => boolean): Option<T> {
     return Option.none()
   }
 
-  foldLeft<U>(zero: U, fn: (soFar: U, cur: T) => U): U {
+  /** Folds the elements into one value, starting from `zero`; for the empty collection this is trivial. */
+  foldLeft<U>(zero: U, _fn: (soFar: U, cur: T) => U): U {
     return zero
   }
 
-  toArray(sort?: SortOnSpec<T> | SortBySpec<T>): Array<T & WithEquality> {
+  /** The elements as an array; for the empty collection this is trivial. */
+  toArray(_sort?: SortOnSpec<T> | SortBySpec<T>): Array<T & WithEquality> {
     return []
   }
 
+  /** The elements as a `Vector`; for the empty collection this is trivial. */
   toVector(): Vector<T & WithEquality> {
     return Vector.empty<T & WithEquality>()
   }
 
+  /** The elements as a `LinkedList`; for the empty collection this is trivial. */
   toLinkedList(): LinkedList<T & WithEquality> {
     return LinkedList.empty<T & WithEquality>()
   }
 
+  /** An iterator over the elements; for the empty collection this is trivial. */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   [Symbol.iterator](): Iterator<T> {
     return { next: () => ({ done: true, value: <any>undefined }) }
   }
 
+  /** The number of elements; for the empty collection this is trivial. */
   length(): number {
     return 0
   }
 
+  /** Tells whether there are no elements; for the empty collection this is trivial. */
   isEmpty(): boolean {
     return true
   }
 
-  diff(elts: ISet<T & WithEquality>): HashSet<T> {
+  /** The elements which are not in the other set; for the empty collection this is trivial. */
+  diff(_elts: ISet<T & WithEquality>): HashSet<T> {
     return this
   }
 
-  intersect(other: ISet<T & WithEquality>): HashSet<T> {
+  /** The elements which are in both sets; for the empty collection this is trivial. */
+  intersect(_other: ISet<T & WithEquality>): HashSet<T> {
     return this
   }
 
-  anyMatch(predicate: (v: T) => boolean): boolean {
+  /** Tells whether at least one element satisfies the predicate; for the empty collection this is trivial. */
+  anyMatch(_predicate: (v: T) => boolean): boolean {
     return false
   }
 
-  groupBy<C>(classifier: (v: T) => C & WithEquality): HashMap<C, HashSet<T>> {
+  /** Groups the elements by the result of the classifier; for the empty collection this is trivial. */
+  groupBy<C>(_classifier: (v: T) => C & WithEquality): HashMap<C, HashSet<T>> {
     return HashMap.empty()
   }
 
-  allMatch(predicate: (v: T) => boolean): boolean {
+  /** Tells whether every element satisfies the predicate; for the empty collection this is trivial. */
+  allMatch(_predicate: (v: T) => boolean): boolean {
     return true
   }
 
+  /** Splits the elements in the ones which satisfy the predicate and the rest; for the empty collection this is trivial. */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [HashSet<U>, HashSet<Exclude<T, U>>]
   partition(predicate: (x: T) => boolean): [HashSet<T>, HashSet<T>]
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   partition<U extends T>(
-    predicate: (v: T) => boolean
+    _predicate: (v: T) => boolean
   ): [HashSet<U>, HashSet<any>] {
     return [<any>this, <any>this]
   }
 
-  remove(elt: T & WithEquality): HashSet<T> {
+  /** A copy without the given element or key; for the empty collection this is trivial. */
+  remove(_elt: T & WithEquality): HashSet<T> {
     return this
   }
 
+  /** Tells whether the other value represents the same value; for the empty collection this is trivial. */
+  // any-boundary: the shared empty instance serves every element type
   equals(other: HashSet<T>): boolean {
-    if (!other || !other.length) {
-      return false
-    }
-    return <any>other === emptyHashSet || other.length() === 0
+    return SeqHelpers.equalsEmpty(
+      other,
+      !!other && !!other.length,
+      emptyHashSet
+    )
   }
 
+  /** A number for the value; equal values give the same number; for the empty collection this is trivial. */
   hashCode(): number {
     return 0
   }
 
+  /** A readable representation of the value; for the empty collection this is trivial. */
   toString(): string {
     return "HashSet()"
   }
 
-  mkString(separator: string): string {
+  /** Joins the elements into a string with the separator; for the empty collection this is trivial. */
+  mkString(_separator: string): string {
     return ""
   }
 }
 
+/**
+ * The update which adds the elements of an array to the trie being mutated;
+ * the equality of the first one is checked.
+ */
+// any-boundary: the trie being mutated and the elements are of any type
+function addArrayToTrie(elts: Array<any>): (h: any) => void {
+  return h => {
+    if (elts.length > 0) {
+      contractTrueEquality("Error building a HashSet", elts[0])
+    }
+    for (const val of elts) {
+      h.set(val, val)
+    }
+  }
+}
+
+/**
+ * The update which adds the elements of an iterable to the trie being mutated;
+ * the equality of the first one is checked.
+ */
+// any-boundary: the trie being mutated and the elements are of any type
+function addIterableToTrie(elts: Iterable<any>): (h: any) => void {
+  return h => {
+    const iterator = elts[Symbol.iterator]()
+    let curItem = iterator.next()
+    if (!curItem.done && curItem.value) {
+      contractTrueEquality("Error building a HashSet", curItem.value)
+    }
+    while (!curItem.done) {
+      h.set(curItem.value, curItem.value)
+      curItem = iterator.next()
+    }
+  }
+}
+
+/** The one empty set. */
+// any-boundary: the shared empty instance serves every element type
 const emptyHashSet = new EmptyHashSet<any>()
 
+/** Alias of `HashSet.of`. */
 export const hashSetOf = HashSet.of
+/** Alias of `HashSet.ofIterable`. */
 export const hashSetOfIterable = HashSet.ofIterable

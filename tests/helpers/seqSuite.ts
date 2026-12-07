@@ -1,0 +1,837 @@
+import { describe, test } from "@jest/globals"
+import { fc, test as propertyTest } from "@fast-check/jest"
+import { Seq } from "@3fv/prelude-ts/Seq"
+import {
+  LinkedList,
+  Vector,
+  HashMap,
+  HashSet,
+  Stream,
+  Option,
+  Predicate,
+  instanceOf,
+  typeOf
+} from "@3fv/prelude-ts"
+import { MyClass, MySubclass } from "./MyClass"
+import { assertFailCompile } from "./compileProbeUtils"
+import * as CollectionTest from "./collectionSuite"
+import * as assert from "assert"
+import { identity } from "./valueUtils"
+
+/**
+ * @hidden
+ */
+// any-boundary: the test passes values outside the declared types to check the runtime behaviour
+export function runTests(
+  seqName: string,
+  ofIterable: <T>(i: Iterable<T>) => Seq<T>,
+  of: <T>(...i: Array<T>) => Seq<T>,
+  empty: <T>() => Seq<T>,
+  unfoldRight: <T, U>(seed: T, fn: (x: T) => Option<[U, T]>) => Seq<U>,
+  nonEmptySeqName_?: string
+) {
+  const nonEmptySeqName = nonEmptySeqName_ || seqName
+  CollectionTest.runTests(seqName, of, empty)
+  describe(seqName + " creation", () => {
+    test("handles of() without parameters ok", () =>
+      assert.deepEqual([], of().toArray()))
+    test("creates from a JS array", () =>
+      assert.deepEqual(
+        ["a", "b", "c"],
+        ofIterable<string>(["a", "b", "c"]).toArray()
+      ))
+    test("creates from a spread", () =>
+      assert.deepEqual(["a", "b", "c"], of("a", "b", "c").toArray()))
+    test("creates also with nulls", () =>
+      assert.deepEqual([1, null, 2], of(1, null, 2).toArray()))
+    test("supports ofIterable", () =>
+      assert.deepEqual([1, 2, 3], ofIterable([1, 2, 3]).toArray()))
+    // need to test ofIterable with a real iterable as well
+    // as an array -- vector for instance has an optimized codepath
+    // for arrays so we need to give a real iterable too for full coverage.
+    test("supports ofIterable from real iterable", () =>
+      assert.deepEqual([1, 2, 3], ofIterable(Stream.of(1, 2, 3)).toArray()))
+    test("supports of", () =>
+      assert.deepEqual([1, 2, 3], of(1, 2, 3).toArray()))
+    test("supports unfoldRight", () =>
+      assert.deepEqual(
+        [10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
+        unfoldRight(10, x =>
+          Option.of(x)
+            .filter(x => x !== 0)
+            .map<[number, number]>(x => [x, x - 1])
+        ).toArray()
+      ))
+  })
+
+  describe(seqName + " prepend", () => {
+    const basic = of(1, 2, 3, 4),
+      prepended = of(2, 3, 4).prepend(1)
+    test("prepends correctly", () => assert.ok(basic.equals(prepended)))
+    test("converts to array correctly", () =>
+      assert.deepEqual(basic.toArray(), prepended.toArray()))
+    test("appends correctly after prepend", () =>
+      assert.ok(basic.append(5).equals(prepended.append(5))))
+    test("appendsAll correctly after prepend", () =>
+      assert.ok(basic.appendAll([5, 6]).equals(prepended.appendAll([5, 6]))))
+    test("converts to string correctly after prepend", () =>
+      assert.equal(basic.toString(), prepended.toString()))
+    test("prependsAll correctly", () =>
+      assert.deepEqual(
+        [1, 2, 3, 4, 5],
+        of(4, 5).prependAll([1, 2, 3]).toArray()
+      ))
+  })
+
+  describe(seqName + " Value tests", () => {
+    test("has non-obviously-broken equals", () =>
+      assert.ok(of("a", "b", "c").equals(of("a", "b", "c"))))
+    test("doesn't throw when given another type on equals", () =>
+      assert.equal(false, of(1).equals(<any>[1, 2])))
+    test("doesn't throw when given null on equals", () =>
+      assert.equal(false, of(1).equals(<any>null)))
+    test("is strict with equality", () =>
+      assert.ok(!of(1, 2).equals(of(1, <any>undefined))))
+    test("supports contain", () => assert.ok(of(1, 2, 3).contains(2)))
+    test("should throw when using contains without true equality", () =>
+      assert.throws(() => of(Option.of([1])).contains(Option.of([1]))))
+    test("rejects contain", () => assert.ok(!of(1, 2, 3).contains(4)))
+    test("rejects contain, empty stream", () => assert.ok(!empty().contains(4)))
+    test("supports contains, custom equality", () =>
+      assert.ok(of(new MyClass("hi", 3)).contains(new MyClass("hi", 3))))
+    test("supports allMatch, positive case", () =>
+      assert.ok(of(2, 4, 8).allMatch(x => x % 2 === 0)))
+    test("supports allMatch, negative case", () =>
+      assert.ok(!of(2, 5, 8).allMatch(x => x % 2 === 0)))
+    test("supports allMatch, empty stream", () =>
+      assert.ok(empty<number>().allMatch(x => x % 2 === 0)))
+    test("supports anyMatch, positive case", () =>
+      assert.ok(of(3, 5, 8).anyMatch(x => x % 2 === 0)))
+    test("supports anyMatch, negative case", () =>
+      assert.ok(!of(3, 5, 9).anyMatch(x => x % 2 === 0)))
+    test("supports anyMatch, empty stream", () =>
+      assert.ok(!empty<number>().anyMatch(x => x % 2 === 0)))
+    test("should fail compilation on an obviously bad equality test", () =>
+      assertFailCompile(
+        seqName + ".of([1]).equals(" + seqName + ".of([1]))",
+        "Argument of type '" +
+          nonEmptySeqName +
+          "<number[]>' is not assignable to parameter"
+      ))
+    test("should fail compilation on an obviously bad contains test", () =>
+      assertFailCompile(
+        seqName + ".of([1]).contains([1])",
+        "Argument of type 'number[]' is not assignable to parameter"
+      ))
+    test("should fail compilation trying to call removeAll without equality", () =>
+      assertFailCompile(
+        seqName + ".of([1]).removeAll([1])",
+        "Argument of type 'number[]' is not assignable to parameter"
+      ))
+  })
+
+  describe(seqName + " iteration", () => {
+    // can get for..of in tests by changing the target to es6,
+    // or enabling downlevelIteration in the tsconfig.json,
+    // not doing that for now.
+    // it("supports for of", () => {
+    //     let total = 0;
+    //     for (const x of of(1,2,3)) {
+    //         total += x;
+    //     }
+    //     assert.equal(6, total);
+    // })
+    test("finds items", () =>
+      assert.ok(
+        of(1, 2, 3)
+          .find(x => x >= 2)
+          .contains(2)
+      ))
+    test("doesn't find if the predicate doesn't match", () =>
+      assert.ok(
+        of(1, 2, 3)
+          .find(x => x >= 4)
+          .isNone()
+      ))
+    test("folds correctly", () =>
+      assert.equal(
+        6,
+        of(1, 2, 3).fold(0, (a, b) => a + b)
+      ))
+    test("foldsLeft correctly", () =>
+      assert.equal(
+        "cba!",
+        of("a", "b", "c").foldLeft("!", (xs, x) => x + xs)
+      ))
+    test("foldsRight correctly", () =>
+      assert.equal(
+        "!cba",
+        of("a", "b", "c").foldRight("!", (x, xs) => xs + x)
+      ))
+    test("handles scanLeft correctly on an empty seq", () =>
+      assert.deepEqual(
+        [0],
+        empty<number>()
+          .scanLeft(0, (i, j) => i + j)
+          .toArray()
+      ))
+    test("handles scanRight correctly on an empty seq", () =>
+      assert.deepEqual(
+        [0],
+        empty<number>()
+          .scanRight(0, (j, i) => i + j)
+          .toArray()
+      ))
+    test("calls forEach correctly", () => {
+      const ar: number[] = []
+      of(1, 2, 3).forEach((v: number) => ar.push(v))
+      assert.deepEqual([1, 2, 3], ar)
+    })
+    test("supports iterator", () => {
+      let total = 0
+      const iterator = of(1, 2, 3)[Symbol.iterator]()
+      let curItem = iterator.next()
+      while (!curItem.done) {
+        total += curItem.value
+        curItem = iterator.next()
+      }
+      assert.equal(6, total)
+    })
+  })
+  describe(seqName + " conversions", () => {
+    test("mkString ok for null too", () =>
+      assert.equal("null", of(null).mkString(", ")))
+    test("mkString works", () =>
+      assert.equal("1, 2, 3", of(1, 2, 3).mkString(", ")))
+    test("mkString works for strings too", () =>
+      assert.equal("a, b, c", of("a", "b", "c").mkString(", ")))
+    const nullSeq = of(null)
+    nullSeq.last() // needed to force the stream to get loaded
+    test("toString ok for null too", () =>
+      assert.equal(seqName + "(null)", nullSeq.toString()))
+    const onetwothree = of(1, 2, 3)
+    onetwothree.last() // needed to force the stream to get loaded
+    test("toString works", () =>
+      assert.equal(seqName + "(1, 2, 3)", onetwothree.toString()))
+    const abc = of("a", "b", "c")
+    abc.last() // needed to force the stream to get loaded
+    test("toString works for strings too", () =>
+      assert.equal(seqName + "('a', 'b', 'c')", abc.toString()))
+    test("handles circular structures on toString too", () => {
+      const a: any = {}
+      a.b = a
+      assert.equal(of({}).toString(), of(a).toString())
+    })
+    test("transforms to map", () => {
+      assert.ok(
+        HashMap.empty<number, string>()
+          .put(1, "ok")
+          .put(2, "bad")
+          .equals(
+            <HashMap<number, string>>(
+              of<[number, string]>([1, "ok"], [2, "bad"]).toMap(identity)
+            )
+          )
+      )
+    })
+    test("empty seq transforms to empty set", () => {
+      assert.ok(HashSet.empty<number>().equals(empty<number>().toSet(identity)))
+    })
+  })
+  describe(seqName + " manipulation", () => {
+    test("computes the length correctly", () =>
+      assert.equal(3, of(1, 2, 3).length()))
+    test("computes the length of the empty seq correctly", () =>
+      assert.equal(0, empty().length()))
+    test("correctly drops right n items", () =>
+      assert.deepEqual(
+        [1, 2, 3, 4],
+        of(1, 2, 3, 4, 5, 6).dropRight(2).toArray()
+      ))
+    test("returns an empty seq when dropping right too much", () =>
+      assert.deepEqual([], of(1, 2).dropRight(3).toArray()))
+    test("doesn't modify the receiver upon drop", () => {
+      const x = of(1, 2, 3)
+      x.drop(2)
+      assert.deepEqual([1, 2, 3], x.toArray())
+    })
+    test("sortBy sorting works", () =>
+      assert.ok(of(4, 3, 2, 1).equals(of(1, 2, 3, 4).sortBy((x, y) => y - x))))
+    test("sortOn sorting works", () =>
+      assert.ok(of(1, 2, 3, 4).equals(of(4, 2, 3, 1).sortOn(identity))))
+    test("sortOn sorting works2", () =>
+      // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+      assert.ok(
+        of(
+          new MyClass("zz", 1),
+          new MyClass("test", 2),
+          new MyClass("b", 3)
+        ).equals(
+          of(
+            new MyClass("test", 2),
+            new MyClass("zz", 1),
+            new MyClass("b", 3)
+          ).sortOn(x => x.getField2())
+        )
+      ))
+    test("sortOn sorting works with strings too", () =>
+      // jscpd:ignore-end
+      assert.ok(of(1, 2, 3, 4).equals(of(4, 2, 3, 1).sortOn(x => x + ""))))
+    test("sortOn sorting works with strings too 2", () =>
+      // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+      assert.ok(
+        of(
+          new MyClass("b", 3),
+          new MyClass("test", 2),
+          new MyClass("zz", 1)
+        ).equals(
+          of(
+            new MyClass("test", 2),
+            new MyClass("zz", 1),
+            new MyClass("b", 3)
+          ).sortOn(x => x.getField1())
+        )
+      ))
+    test("correctly reverses", () =>
+      // jscpd:ignore-end
+      assert.deepEqual([3, 2, 1], of(1, 2, 3).reverse().toArray()))
+    test("correctly reverses the empty vector", () =>
+      assert.deepEqual([], empty().reverse().toArray()))
+    test("correctly reverses also after prepend", () =>
+      assert.deepEqual([3, 2, 1], of(2, 3).prepend(1).reverse().toArray()))
+    test("correctly partitions also after prepend", () =>
+      assert.deepEqual(
+        [
+          [1, 3, 5, 7],
+          [2, 4, 6, 8]
+        ],
+        of(2, 3, 4, 5, 6, 7, 8)
+          .prepend(1)
+          .partition(x => x % 2 !== 0)
+          .map(v => v.toArray())
+      ))
+    test("correctly infers the more precise left and right type on partition in case of typeguard", () => {
+      // just checking that this compiles. 'charAt' is available on strings not numbers.
+      // 'toExponential' is available on numbers not strings.
+      const [a, b] = of<string | number>(1, "a").partition(typeOf("number"))
+      a.single().getOrThrow().toExponential(2)
+      b.single().getOrThrow().charAt(0)
+    })
+    test("correctly infers the more precise right type on partition in case of typeguard", () => {
+      // just checking that this compiles. 'charAt' is available on strings not numbers.
+      // 'toExponential' is available on numbers not strings.
+      const [a, b] = of<string | number>(1, "a").partition(typeOf("string"))
+      a.single().getOrThrow().charAt(0)
+      b.single().getOrThrow().toExponential(2)
+    })
+    test("zips with an array", () =>
+      assert.deepEqual(
+        [
+          [1, "a"],
+          [2, "b"]
+        ],
+        of(1, 2, 3).zip(["a", "b"]).toArray()
+      ))
+    test("zips with a stream", () =>
+      assert.deepEqual(
+        [
+          ["a", 0],
+          ["b", 1]
+        ],
+        of("a", "b")
+          .zip(Stream.iterate(0, x => x + 1))
+          .toArray()
+      ))
+    test("richer example", () =>
+      assert.deepEqual(
+        [
+          [1, "a"],
+          [2, "b"]
+        ],
+        of(1, 2, 3)
+          .zip(["a", "b", "c"])
+          .takeWhile(([k, _v]) => k < 3)
+          .toArray()
+      ))
+    test("flatMap works", () =>
+      assert.ok(
+        of(1, 2, 2, 3, 3, 3, 4, 4, 4, 4).equals(
+          of(1, 2, 3, 4).flatMap(x => ofIterable(Array.from(Array(x), () => x)))
+        )
+      ))
+    test("map works", () =>
+      assert.ok(of(5, 6, 7).equals(of(1, 2, 3).map(x => x + 4))))
+    test("mapOption works", () =>
+      assert.deepEqual(
+        [3, 5, 7],
+        of(1, 2, 3, 4, 5, 6)
+          .mapOption(x =>
+            x % 2 === 0 ? Option.of(x + 1) : Option.none<number>()
+          )
+          .toArray()
+      ))
+    test("supports append", () =>
+      assert.deepEqual([1, 2, 3, 4], of(1, 2, 3).append(4).toArray()))
+    test("doesn't modify the receiver upon append", () => {
+      const x = of(1, 2, 3)
+      x.append(4)
+      assert.deepEqual([1, 2, 3], x.toArray())
+    })
+    test("supports appendAll", () =>
+      assert.deepEqual(
+        [1, 2, 3, 4, 5],
+        of(1, 2, 3).appendAll([4, 5]).toArray()
+      ))
+    test("doesn't modify the receiver upon appendAll", () => {
+      const x = of(1, 2, 3)
+      x.appendAll([4, 5])
+      assert.deepEqual([1, 2, 3], x.toArray())
+    })
+    test("supports appendAll of a linkedlist iterable", () =>
+      assert.deepEqual(
+        [1, 2, 3, 4, 5],
+        of(1, 2, 3).appendAll(LinkedList.of(4, 5)).toArray()
+      ))
+    test("doesn't modify the receiver upon appendAll of a linkedlist iterable", () => {
+      const x = of(1, 2, 3)
+      x.appendAll(LinkedList.of(4, 5))
+      assert.deepEqual([1, 2, 3], x.toArray())
+    })
+    test("supports appendAll of a vector iterable", () =>
+      assert.deepEqual(
+        [1, 2, 3, 4, 5],
+        of(1, 2, 3).appendAll(Vector.of(4, 5)).toArray()
+      ))
+    test("doesn't modify the receiver upon appendAll of a vector iterable", () => {
+      const x = of(1, 2, 3)
+      x.appendAll(Vector.of(4, 5))
+      assert.deepEqual([1, 2, 3], x.toArray())
+    })
+    test("supports take", () =>
+      assert.deepEqual([1, 2, 3], of(1, 2, 3, 4, 5, 6).take(3).toArray()))
+    test("supports take with an index higher than the length", () =>
+      assert.deepEqual([1, 2, 3], of(1, 2, 3).take(6).toArray()))
+    test("supports take with a negative index", () =>
+      assert.deepEqual([], of(1, 2, 3).take(-1).toArray()))
+    test("doesn't modify the receiver upon take", () => {
+      const x = of(1, 2, 3)
+      x.take(2)
+      assert.deepEqual([1, 2, 3], x.toArray())
+    })
+    propertyTest.prop([fc.array(fc.string())])(
+      "applying reverse twice is the identity",
+      (ar: string[]) => {
+        assert.deepEqual(
+          ofIterable(ar).reverse().reverse().toArray(),
+          ofIterable(ar).toArray()
+        )
+      }
+    )
+    propertyTest.prop([fc.array(fc.string()), fc.integer()])(
+      "calling take() on the seq is the same as on the array",
+      (ar: string[], n: number) => {
+        assert.deepEqual(
+          ofIterable(ar).take(n).toArray(),
+          ar.slice(0, Math.max(0, n))
+        )
+      }
+    )
+    test("correctly implements sliding on a non-empty seq", () => {
+      assert.deepEqual(
+        [
+          [1, 2],
+          [3, 4],
+          [5, 6]
+        ],
+        of(1, 2, 3, 4, 5, 6)
+          .sliding(2)
+          .map(x => x.toArray())
+          .toArray()
+      )
+    })
+    test("correctly implements sliding on a non-empty seq with length non-multiple of count", () => {
+      assert.deepEqual(
+        [[1, 2, 3], [4, 5, 6], [7]],
+        of(1, 2, 3, 4, 5, 6, 7)
+          .sliding(3)
+          .map(x => x.toArray())
+          .toArray()
+      )
+    })
+    test("correctly implements sliding on an empty seq", () => {
+      assert.deepEqual(
+        [],
+        empty()
+          .sliding(2)
+          .map(x => x.toArray())
+          .toArray()
+      )
+    })
+  })
+  describe(seqName + " filtering", () => {
+    test("filter works", () =>
+      assert.ok(of(2, 4).equals(of(1, 2, 3, 4).filter(x => x % 2 === 0))))
+    test("filter works with prepend", () =>
+      assert.ok(
+        of(2, 4).equals(
+          of(3, 4)
+            .prepend(2)
+            .prepend(1)
+            .filter(x => x % 2 === 0)
+        )
+      ))
+    test("filter upcasts if possible - instanceOf", () => {
+      // here we only want to check that the code does compile,
+      // that 'x' is correctly seen as MySubclass in the 3rd line
+      of<MyClass>(new MySubclass("a", 1, "b"))
+        .filter(instanceOf(MySubclass))
+        .filter(x => x.getField3().length > 1)
+    })
+    test("filter upcasts if possible - typeOf", () => {
+      // here we only want to check that the code does compile,
+      // that 'x' is correctly seen as string in the 3rd line
+      of<any>(1, 3, "a", "b")
+        .filter(typeOf("string"))
+        .filter(x => x.replace("x", "").length > 0)
+    })
+    test("distinctBy", () =>
+      assert.deepEqual(
+        [1, 2, 3],
+        of(1, 1, 2, 3, 2, 3, 1).distinctBy(identity).toArray()
+      ))
+    test("distinctBy for the empty seq", () =>
+      assert.deepEqual([], empty<number>().distinctBy(identity).toArray()))
+    test("distinctBy for a single value", () =>
+      assert.deepEqual([1], of(1).distinctBy(identity).toArray()))
+    test("distinctBy, custom equality", () =>
+      assert.deepEqual(
+        [1, 0, 2],
+        of(1, 0, 1, 2, 3, 2, 3, 1)
+          .distinctBy(x => new MyClass("hi", x % 3))
+          .toArray()
+      ))
+    test("distinctBy with prepend", () =>
+      assert.deepEqual(
+        [1, 2, 3],
+        of(2, 3, 2, 3, 1).prepend(1).distinctBy(identity).toArray()
+      ))
+    test("correctly dropsWhile", () =>
+      assert.deepEqual(
+        // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+        [4, 3, 5, 6],
+        of(1, 2, 3, 4, 3, 5, 6)
+          .dropWhile(x => x < 4)
+          .toArray()
+      ))
+    // jscpd:ignore-end
+    test("correctly dropsWhile, only the first one is removed", () =>
+      assert.deepEqual(
+        // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+        [2, 3, 4, 3, 5, 6],
+        of(1, 2, 3, 4, 3, 5, 6)
+          .dropWhile(x => x < 2)
+          .toArray()
+      ))
+    // jscpd:ignore-end
+    test("correctly dropsWhile, nothing matches", () =>
+      assert.deepEqual(
+        [],
+        of(1, 2, 3, 4, 3, 5, 6)
+          .dropWhile(x => x >= 0)
+          .toArray()
+      ))
+    test("correctly dropsWhile, everything matches", () =>
+      assert.deepEqual(
+        // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+        [1, 2, 3, 4, 3, 5, 6],
+        of(1, 2, 3, 4, 3, 5, 6)
+          .dropWhile(x => x < 0)
+          .toArray()
+      ))
+    // jscpd:ignore-end
+    test("correctly dropsRightWhile", () =>
+      assert.deepEqual(
+        [1, 4, 2, 3],
+        of(1, 4, 2, 3, 4, 5, 6)
+          .dropRightWhile(x => x >= 4)
+          .toArray()
+      ))
+    test("correctly dropsRightWhile, only the last one is removed", () =>
+      assert.deepEqual(
+        [1, 4, 2, 3, 4, 5],
+        of(1, 4, 2, 3, 4, 5, 6)
+          .dropRightWhile(x => x > 5)
+          .toArray()
+      ))
+    test("correctly dropsRightWhile, nothing matches", () =>
+      assert.deepEqual(
+        [],
+        of(1, 4, 2, 3, 4, 5, 6)
+          .dropRightWhile(x => x >= 0)
+          .toArray()
+      ))
+    test("correctly dropsRightWhile, everything matches", () =>
+      assert.deepEqual(
+        [1, 4, 2, 3, 4, 5, 6],
+        of(1, 4, 2, 3, 4, 5, 6)
+          .dropRightWhile(x => x < 0)
+          .toArray()
+      ))
+    test("correctly drops n items", () =>
+      assert.deepEqual([4, 5, 6], of(1, 2, 3, 4, 5, 6).drop(3).toArray()))
+    test("returns an empty stream when dropping too much", () =>
+      assert.deepEqual([], of(1, 2).drop(3).toArray()))
+    test("calculates removeFirst well", () =>
+      assert.deepEqual(
+        [0, 1, 3, 4],
+        of(0, 1, 2, 3, 4)
+          .removeFirst(Predicate.isIn([3, 2]))
+          .toArray()
+      ))
+    test("calculates removeFirst well event if item not present", () =>
+      assert.deepEqual(
+        [0, 1, 2, 3, 4],
+        of(0, 1, 2, 3, 4).removeFirst(Predicate.equals(5)).toArray()
+      ))
+    test("calculates removeFirst from empty well", () =>
+      assert.ok(
+        empty<number>().equals(empty<number>().removeFirst(x => x === 3))
+      ))
+    test("calculates removeAll from empty well", () =>
+      assert.ok(empty<number>().equals(empty<number>().removeAll([2, 3]))))
+    test("handles a simple splitAt", () =>
+      assert.deepEqual(
+        [
+          [1, 2, 3],
+          [4, 5]
+        ],
+        of(1, 2, 3, 4, 5)
+          .splitAt(3)
+          .map(x => x.toArray())
+      ))
+    test("handles a simple splitAt 2", () =>
+      assert.deepEqual(
+        [[1], [2, 3]],
+        of(1, 2, 3)
+          .splitAt(1)
+          .map(x => x.toArray())
+      ))
+    test("handles splitAt with empty second list", () =>
+      assert.deepEqual(
+        [[1, 2, 3], []],
+        of(1, 2, 3)
+          .splitAt(3)
+          .map(x => x.toArray())
+      ))
+    test("handles splitAt with empty first list", () =>
+      assert.deepEqual(
+        [[], [1, 2, 3]],
+        of(1, 2, 3)
+          .splitAt(0)
+          .map(x => x.toArray())
+      ))
+    test("handles splitAt with out of bounds 1", () =>
+      assert.deepEqual(
+        [[], [1, 2, 3]],
+        of(1, 2, 3)
+          .splitAt(-1)
+          .map(x => x.toArray())
+      ))
+    test("handles splitAt with out of bounds 2", () =>
+      assert.deepEqual(
+        [[1, 2, 3], []],
+        of(1, 2, 3)
+          .splitAt(4)
+          .map(x => x.toArray())
+      ))
+    test("handles a regular span", () =>
+      assert.deepEqual(
+        [
+          [1, 2],
+          [3, 4, 5]
+        ],
+        of(1, 2, 3, 4, 5)
+          .span(i => i < 3)
+          .map(x => x.toArray())
+      ))
+    test("handles a span matching everything", () =>
+      assert.deepEqual(
+        [[1, 2, 3, 4, 5], []],
+        of(1, 2, 3, 4, 5)
+          .span(i => i < 9)
+          .map(x => x.toArray())
+      ))
+    test("handles a span matching nothing", () =>
+      assert.deepEqual(
+        [[], [1, 2, 3, 4, 5]],
+        of(1, 2, 3, 4, 5)
+          .span(i => i < 0)
+          .map(x => x.toArray())
+      ))
+  })
+  describe(seqName + " value extraction", () => {
+    test("get finds when present", () =>
+      assert.ok(Option.of(5).equals(of(1, 2, 3, 4, 5, 6).get(4))))
+    test("get finds when present after prepend", () =>
+      assert.ok(Option.of(5).equals(of(2, 3, 4, 5, 6).prepend(1).get(4))))
+    test("get doesn't find when stream too short", () =>
+      assert.ok(Option.none<number>().equals(of(1, 2, 3).get(4))))
+    test("get doesn't find when negative index", () =>
+      assert.ok(Option.none<number>().equals(of(1, 2, 3).get(-1))))
+    test("correctly gets the tail of the empty vector", () =>
+      assert.ok(empty().tail().isNone()))
+    test("correctly gets the tail of a simple vector", () =>
+      assert.ok(of(2, 3, 4).equals(of(1, 2, 3, 4).tail().getOrThrow())))
+    test("correctly gets the tail of a vector after prepend", () =>
+      assert.ok(of(2, 3, 4).equals(of(2, 3, 4).prepend(1).tail().getOrThrow())))
+    test("gets the last value correctly", () =>
+      assert.equal(3, of(1, 2, 3).last().getOrThrow()))
+    test("gets the last value correctly for an empty seq", () =>
+      assert.ok(empty().last().isNone()))
+    test("correctly gets the last element also after prepend", () =>
+      assert.equal(
+        5,
+        of(4, 5)
+          .prependAll(of(1, 2, 3))
+          .last()
+          .getOrUndefined()
+      ))
+    test("correctly gets the first element", () =>
+      assert.equal(1, of(1, 2, 3, 4, 5).head().getOrUndefined()))
+    test("correctly gets the first element of an empty vector", () =>
+      assert.ok(empty().head().isNone()))
+    test("correctly gets the first element also after prepend", () =>
+      assert.equal(
+        1,
+        of(4, 5)
+          .prependAll(of(1, 2, 3))
+          .head()
+          .getOrUndefined()
+      ))
+    test("correct returns single positive case", () =>
+      assert.equal(5, of(5).single().getOrThrow()))
+    test("correct returns single negative case", () =>
+      assert.ok(of(5, 6).single().isNone()))
+    test("correct returns single empty seq", () =>
+      assert.ok(empty().single().isNone()))
+  })
+  describe(seqName + " supports shuffle", () => {
+    const original = of(1, 2, 3, 4, 5, 6, 7, 2, 9, 10),
+      shuffle1 = original.shuffle(),
+      shuffle2 = original.shuffle(),
+      shuffle3 = original.shuffle(),
+      shuffle4 = original.shuffle()
+    test("should conserve all the items1", () =>
+      assert.deepEqual(
+        original.sortOn(identity).toArray(),
+        shuffle1.sortOn(identity).toArray()
+      ))
+    test("should conserve all the items2", () =>
+      assert.deepEqual(
+        original.sortOn(identity).toArray(),
+        shuffle2.sortOn(identity).toArray()
+      ))
+    test("should conserve all the items3", () =>
+      assert.deepEqual(
+        original.sortOn(identity).toArray(),
+        shuffle3.sortOn(identity).toArray()
+      ))
+    test("should conserve all the items4", () =>
+      assert.deepEqual(
+        original.sortOn(identity).toArray(),
+        shuffle4.sortOn(identity).toArray()
+      ))
+    test("should change the order of elements", () =>
+      assert.equal(
+        false,
+        original.equals(shuffle1) &&
+          original.equals(shuffle2) &&
+          original.equals(shuffle3) &&
+          original.equals(shuffle4)
+      ))
+  })
+
+  const list = of({ a: 1, b: "aa" }, { a: 2, b: "aa" }, { a: 1, b: "ba" })
+
+  describe(seqName + " multiple criteria sorting", () => {
+    test("sorts normally, descending on b", () => {
+      assert.deepEqual(
+        [
+          { a: 1, b: "ba" },
+          { a: 1, b: "aa" },
+          // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+          { a: 2, b: "aa" }
+        ],
+        list.sortOn(x => x.a, { desc: x => x.b }).toArray()
+      )
+    })
+    test("sorts normally ascending on b", () => {
+      assert.deepEqual(
+        [
+          { a: 1, b: "aa" },
+          // jscpd:ignore-end
+          { a: 1, b: "ba" },
+          { a: 2, b: "aa" }
+        ],
+        list
+          .sortOn(
+            x => x.a,
+            x => x.b
+          )
+          .toArray()
+      )
+    })
+    test("sorts normally descending on a", () => {
+      assert.deepEqual(
+        [
+          { a: 2, b: "aa" },
+          { a: 1, b: "aa" },
+          { a: 1, b: "ba" }
+        ],
+        list.sortOn({ desc: x => x.a }, x => x.b).toArray()
+      )
+    })
+    test("sorts normally descending on both", () => {
+      assert.deepEqual(
+        [
+          { a: 2, b: "aa" },
+          { a: 1, b: "ba" },
+          { a: 1, b: "aa" }
+        ],
+        list.sortOn({ desc: x => x.a }, { desc: x => x.b }).toArray()
+      )
+    })
+  })
+
+  const list1 = of({ a: 1, b: true }, { a: 2, b: false }, { a: 1, b: false })
+
+  describe(seqName + " multiple criteria sorting (including booleans)", () => {
+    test("sorts normally, descending on b", () => {
+      assert.deepEqual(
+        [
+          { a: 1, b: true },
+          { a: 1, b: false },
+          // jscpd:ignore-start: the checks are parallel across independent collection types and share no code without hiding which type failed
+          { a: 2, b: false }
+        ],
+        list1.sortOn(x => x.a, { desc: x => x.b }).toArray()
+      )
+    })
+    test("sorts normally ascending on b", () => {
+      assert.deepEqual(
+        [
+          { a: 1, b: false },
+          // jscpd:ignore-end
+          { a: 2, b: false },
+          { a: 1, b: true }
+        ],
+        list1
+          .sortOn(
+            x => x.b,
+            x => x.a
+          )
+          .toArray()
+      )
+    })
+  })
+}

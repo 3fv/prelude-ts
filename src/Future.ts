@@ -5,24 +5,22 @@ import { HashMap } from "./HashMap.js"
 import { isPromise } from "@3fv/guard"
 
 /**
- * Helper types for disposer implementation
+ * The ways a disposer can be run.
  */
-type PromiseInvokeType = "catch" | "then" | "finally"
-
-/**
- * Argument type for invocation
- */
-type PromiseInvokeArg<Type extends PromiseInvokeType, T> = Type extends "then"
-  ? T
-  : Type extends "finally"
-  ? void
-  : Error
+export enum FutureDisposerModeKind {
+  /** Runs the disposer on the value or on the failure, and fails the future when the disposer fails. */
+  // external-value: the published mode strings callers pass to `disposer`
+  THEN_CATCH = "then-catch",
+  /** Runs the disposer once the future settled, and logs the disposer's failure. */
+  // external-value: the published mode strings callers pass to `disposer`
+  FINALLY = "finally"
+}
 
 /**
  * Disposer type, runs on then/catch first-come first serve
  * - OR - on finally in sync mode with a catch wrapper
  */
-export type FutureDisposerMode = "then-catch" | "finally"
+export type FutureDisposerMode = `${FutureDisposerModeKind}`
 
 /**
  * Disposer for promise
@@ -32,6 +30,19 @@ export type FutureDisposer<T> = (
   value?: T,
   future?: Future<T>
 ) => Promise<T | void> | T | void
+
+/** Returns its argument. */
+function identity<T>(x: T): T {
+  return x
+}
+
+/**
+ * Limits how many futures `Future.traverse` runs at the same time.
+ */
+export interface FutureConcurrencyLimit {
+  /** The most futures which run at once. */
+  maxConcurrent: number
+}
 
 /**
  * A Future is the equivalent, and ultimately wraps, a javascript Promise.
@@ -51,63 +62,41 @@ export class Future<T> {
    * @param mode
    * @returns
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // unknown-boundary: a thrown value may be of any type
   disposer(dispose: FutureDisposer<T>, mode: FutureDisposerMode = "finally") {
-    const { promise } = this
-
-    let invoked = false
-
-    // CREATE WRAPPED HANDLER
-    const wrappedFn =
-      <Type extends PromiseInvokeType>(type: PromiseInvokeType) =>
-      (value?: PromiseInvokeArg<Type, T>) => {
-        if (invoked) {
-          if (type === "then") {
-            return value
-          } else if (type === "catch") {
-            return Promise.reject(value as Error)
-          } else {
-            // FINALLY DISPOSER
+    const { promise } = this,
+      logFailure = (err: unknown) => {
+        // console-primitive: the disposer of a settled future has no caller to report its failure to
+        console.error(`disposer failed`, err)
+      },
+      // runs the disposer after the future settled; its failure is logged
+      onFinally = () => {
+        try {
+          const res = dispose(null, undefined, this)
+          if (isPromise(res)) {
+            // promise-primitive: the disposer may return a promise, which this synchronous handler cannot await
+            res.catch(logFailure)
           }
-        } else {
-          invoked = true
-          if (type === "then") {
-            const resolve = () => Promise.resolve(value)
-            return Promise.resolve(dispose(null, value as T, this))
-              .then(resolve)
-              .catch(resolve)
-          } else if (type === "finally") {
-            const onErr = (err) => {
-              console.error(`disposer failed`, err)
-            }
-
-            try {
-              const res = dispose(null, value as T, this)
-              if (isPromise(res)) {
-                res.catch(onErr)
-              }
-            } catch (err) {
-              onErr(err)
-            }
-          } else {
-            const reject = () => Promise.reject(value)
-            return Promise.resolve(dispose(value as Error, null, this))
-              .then(reject)
-              .catch(reject)
-          }
+        } catch (err) {
+          logFailure(err)
         }
-      }
+      },
+      // the promise of a future holds its value wrapped in an array
+      onValue = (value: T[]) =>
+        // promise-primitive: the disposer's promise is chained so that its failure fails the future
+        Promise.resolve(dispose(null, value[0], this)).then(() => value),
+      onError = (err: Error) =>
+        // promise-primitive: the disposer's promise is chained so that its failure fails the future
+        Promise.resolve(dispose(err, null, this)).then(() =>
+          Promise.reject(err)
+        )
 
-    let nextPromise: Promise<T[]>
-    if (mode === "finally") {
-      nextPromise = promise.finally(wrappedFn("finally"))
-    } else {
-      nextPromise = promise.then(
-        wrappedFn("then") as any,
-        wrappedFn("catch")
-      ) as Promise<T[]>
-    }
-
-    return new Future<T>(nextPromise)
+    return new Future<T>(
+      mode === FutureDisposerModeKind.FINALLY
+        ? promise.finally(onFinally)
+        : promise.then(onValue, onError)
+    )
   }
 
   // careful cause i can't have my type be F<F<T>>
@@ -115,6 +104,11 @@ export class Future<T> {
   // for that reason I wrap the value in an array
   // to make sure JS will never turn a Promise<Promise<T>>
   // in a Promise<T>
+  /**
+   * Creates the instance; callers use the static factories.
+   *
+   * @param promise the wrapped promise
+   */
   private constructor(private promise: Promise<T[]>) {}
 
   /**
@@ -125,17 +119,20 @@ export class Future<T> {
    *
    *     Future.ofPromiseCtor<string>((resolve,reject) => setTimeout(resolve, 10, "hello!"))
    */
+  // promise-primitive: Future.ofPromiseCtor exposes the executor of the Promise constructor
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   static ofPromiseCtor<T>(
     executor: (resolve: (x: T) => void, reject: (x: any) => void) => void
   ): Future<T> {
-    return new Future(new Promise(executor).then((v) => [v]))
+    return new Future(new Promise(executor).then(v => [v]))
   }
 
   /**
    * Build a Future from an existing javascript Promise.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   static of<T>(promise: Promise<T>): Future<T> {
-    return new Future(promise.then((x) => [x]))
+    return new Future(promise.then(x => [x]))
   }
 
   /**
@@ -143,6 +140,7 @@ export class Future<T> {
    *
    *     Future.ofCallback<string>(cb => fs.readFile('/etc/passwd', 'utf-8', cb))
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   static ofCallback<T>(
     fn: (cb: (err: any, val: T) => void) => void
   ): Future<T> {
@@ -150,9 +148,9 @@ export class Future<T> {
       fn((err, data) => {
         if (err) {
           reject(err)
-        } else {
-          resolve(data)
+          return
         }
+        resolve(data)
       })
     )
   }
@@ -167,6 +165,7 @@ export class Future<T> {
   /**
    * Build a failed Future with the error data you provide.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   static failed<T>(reason: any): Future<T> {
     return new Future(Promise.reject(reason))
   }
@@ -193,16 +192,16 @@ export class Future<T> {
    *
    * Please rather use [[Future.map]] or [[Future.flatMap]].
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   then<TResult1 = T, TResult2 = never>(
     onfulfilled: (value: T) => TResult1 | PromiseLike<TResult1>,
     onrejected?:
-      | ((reason: any) => TResult2 | PromiseLike<TResult2>)
-      | undefined
-      | null
+      ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null
   ): PromiseLike<TResult1 | TResult2> {
     return this.promise.then(
       ([x]) => onfulfilled(x),
-      (rejected) =>
+      rejected =>
         onrejected ? onrejected(rejected) : Promise.reject<TResult2>(rejected)
     )
   }
@@ -210,6 +209,7 @@ export class Future<T> {
   /**
    * Get a `Promise` from this `Future`.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   toPromise(): Promise<T> {
     return this.promise.then(([x]) => x)
   }
@@ -224,7 +224,7 @@ export class Future<T> {
    */
   static firstCompletedOf<T>(elts: Iterable<Future<T>>): Future<T> {
     return Future.of(
-      Promise.race(Vector.ofIterable(elts).map((f) => f.toPromise()))
+      Promise.race(Vector.ofIterable(elts).map(f => f.toPromise()))
     )
   }
 
@@ -235,24 +235,25 @@ export class Future<T> {
    *
    * Also see [[Future.firstCompletedOf]]
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   static firstSuccessfulOf<T>(elts: Iterable<Future<T>>): Future<T> {
     // https://stackoverflow.com/a/37235274/516188
     return Future.of(
       Promise.all(
-        Vector.ofIterable(elts).map((p) => {
+        Vector.ofIterable(elts).map(p => {
           // If a request fails, count that as a resolution so it will keep
           // waiting for other possible successes. If a request succeeds,
           // treat it as a rejection so Promise.all immediately bails out.
           return p.then(
-            (val) => Promise.reject(val),
-            (err) => Promise.resolve(err)
+            val => Promise.reject(val),
+            err => Promise.resolve(err)
           )
         })
       ).then(
         // If '.all' resolved, we've just got an array of errors.
-        (errors) => Promise.reject(errors),
+        errors => Promise.reject(errors),
         // If '.all' rejected, we've got the result we wanted.
-        (val) => Promise.resolve(val)
+        val => Promise.resolve(val)
       )
     )
   }
@@ -266,7 +267,7 @@ export class Future<T> {
    * Also see [[Future.traverse]]
    */
   static sequence<T>(elts: Iterable<Future<T>>): Future<Vector<T>> {
-    return Future.traverse(elts, (x) => x)
+    return Future.traverse(elts, identity)
   }
 
   /**
@@ -284,23 +285,25 @@ export class Future<T> {
    *
    * Also see [[Future.sequence]]
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   static traverse<T, U>(
     elts: Iterable<T>,
     fn: (x: T) => Future<U>,
-    opts?: { maxConcurrent: number }
+    opts?: FutureConcurrencyLimit
   ): Future<Vector<U>> {
     if (!opts) {
       return Future.of(
-        Promise.all(Vector.ofIterable(elts).map((x) => fn(x).toPromise())).then(
+        Promise.all(Vector.ofIterable(elts).map(x => fn(x).toPromise())).then(
           Vector.ofIterable
         )
       )
     }
     // maxConcurrent algorithm inspired by https://stackoverflow.com/a/38778887/516188
     let index = 0
-    let active: Future<U>[] = []
-    const results: { [idx: number]: U } = {}
-    const it = elts[Symbol.iterator]()
+    const active: Future<U>[] = [],
+      results: Record<number, U> = {},
+      it = elts[Symbol.iterator]()
     let failed: Future<U> | undefined
     const addAsNeeded = (_?: U): Future<Vector<U>> => {
       if (failed) {
@@ -311,21 +314,21 @@ export class Future<T> {
         const p = fn(cur.value)
         active.push(p)
         const curIdx = index++
-        p.onComplete((eitherRes) => {
+        p.onComplete(eitherRes => {
           active.splice(active.indexOf(p), 1)
           if (eitherRes.isLeft()) {
             failed = p
-          } else {
-            results[curIdx] = eitherRes.get()
+            return
           }
+          results[curIdx] = eitherRes.get()
         })
       }
       if (!failed && active.length === 0 && cur && cur.done) {
         return Future.ok(
           HashMap.ofObjectDictionary<U>(results)
             .toVector()
-            .sortOn((kv) => parseInt(kv[0]))
-            .map((kv) => kv[1])
+            .sortOn(kv => parseInt(kv[0]))
+            .map(kv => kv[1])
         )
       }
       return Future.firstCompletedOf(active).flatMap(addAsNeeded)
@@ -347,31 +350,31 @@ export class Future<T> {
     if (origElts.isEmpty()) {
       return Future.ok(Option.none<T>())
     }
+    /** A future paired with the option holding the value it resolved to. */
     type FutOptPair = [Future<T>, Option<T>]
     // map the failures to successes with option.none
     // backup the original future object matching the new future
-    const velts = origElts.map((f) =>
-      f
-        .map<FutOptPair>((item) => [f, Option.of(item)])
-        .recoverWith((_) => Future.ok<FutOptPair>([f, Option.none<T>()]))
-    )
-    // go for the first completed of the iterable
-    // remember after our map they're all successful now
-    const success = Future.firstCompletedOf(velts)
+    const velts = origElts.map(f =>
+        f
+          .map<FutOptPair>(item => [f, Option.of(item)])
+          .recoverWith(_ => Future.ok<FutOptPair>([f, Option.none<T>()]))
+      ),
+      // go for the first completed of the iterable
+      // remember after our map they're all successful now
+      success = Future.firstCompletedOf(velts)
     return success.flatMap(([originalFuture, option]) => {
       if (option.isSome() && p(option.get())) {
         // this successful future matches our predicate, that's it.
-        return success.map((x) => x[1])
-      } else {
-        // this future failed or doesn't match our predicate.
-        // remove the future from the input list (we can do that
-        // because we "backed up" the original future in the future
-        // result), and try again only with the remaining candidates
-        return Future.find(
-          origElts.removeFirst((future) => future === originalFuture),
-          p
-        )
+        return success.map(x => x[1])
       }
+      // this future failed or doesn't match our predicate.
+      // remove the future from the input list (we can do that
+      // because we "backed up" the original future in the future
+      // result), and try again only with the remaining candidates
+      return Future.find(
+        origElts.removeFirst(future => future === originalFuture),
+        p
+      )
     })
   }
 
@@ -387,19 +390,24 @@ export class Future<T> {
    * @param A the object property type specifying the parameters for your function
    * @param B the type returned by your function, returned wrapped in a future by liftAp.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   static liftAp<A, B>(
     fn: (x: A) => B
   ): (x: { [K in keyof A]: Future<A[K]> }) => Future<B> {
-    return (x) => {
-      const fieldNames: Array<keyof A> = <any>Object.keys(x)
-      const promisesAr = fieldNames.map((n) => x[n])
+    return x => {
+      const fieldNames: Array<keyof A> = <any>Object.keys(x),
+        promisesAr = fieldNames.map(n => x[n])
       let i = 0
       return Future.of(
-        Promise.all(promisesAr).then((resultAr) =>
-          resultAr.reduce<{ [K in keyof A]: A[K] }>((sofar, cur) => {
-            sofar[fieldNames[i++]] = cur
-            return sofar
-          }, <any>{})
+        Promise.all(promisesAr).then(resultAr =>
+          resultAr.reduce<{ [K in keyof A]: A[K] }>(
+            (sofar, cur) => {
+              sofar[fieldNames[i++]] = cur
+              return sofar
+            },
+            <any>{}
+          )
         )
       ).map(fn)
     }
@@ -419,13 +427,14 @@ export class Future<T> {
   static liftA2<R1, R2, V>(
     fn: (v1: R1, v2: R2) => V
   ): (p1: Future<R1>, p2: Future<R2>) => Future<V> {
-    return (p1, p2) => p1.flatMap((a1) => p2.map((a2) => fn(a1, a2)))
+    return (p1, p2) => p1.flatMap(a1 => p2.map(a2 => fn(a1, a2)))
   }
 
   /**
    * Take a function returning a Promise
    * and lift it to return a [[Future]] instead.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   static lift<T extends any[], U>(
     fn: (...args: T) => Promise<U>
   ): (...args: T) => Future<U> {
@@ -438,6 +447,7 @@ export class Future<T> {
    * one if you throw an exception in the map callback (but please don't
    * do it.. Rather use [[Future.filter]] or another mechanism).
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   map<U>(fn: (x: T) => U): Future<U> {
     return new Future<U>(this.promise.then(([x]) => [fn(x)]))
   }
@@ -451,6 +461,7 @@ export class Future<T> {
    * do it.. Rather use [[Future.filter]] or another mechanism).
    * This is the monadic bind.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   flatMap<U>(fn: (x: T) => Future<U>): Future<U> {
     return new Future<U>(this.promise.then(([x]) => fn(x).promise))
   }
@@ -459,9 +470,11 @@ export class Future<T> {
    * Transform the value contained in a failed Future. Has no effect
    * if the Future was successful.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   mapFailure(fn: (x: any) => any): Future<T> {
     return new Future<T>(
-      this.promise.catch((x) => {
+      this.promise.catch(x => {
         throw fn(x)
       })
     )
@@ -472,8 +485,10 @@ export class Future<T> {
    *
    * The Future is unchanged by this call.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   onFailure(fn: (x: any) => void): Future<T> {
-    this.promise.catch((x) => fn(x))
+    this.promise.catch(x => fn(x))
     return this
   }
 
@@ -482,15 +497,16 @@ export class Future<T> {
    *
    * The Future is unchanged by this call.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
   onSuccess(fn: (x: T) => void): Future<T> {
     // we create a new promise here, need to catch errors on it,
     // to avoid node UnhandledPromiseRejectionWarning warnings
     this.promise
-      .then((x) => {
+      .then(x => {
         fn(x[0])
         return x
       })
-      .catch((_) => {})
+      .catch(_ => {})
     return this
   }
 
@@ -501,13 +517,15 @@ export class Future<T> {
    *
    * The Future is unchanged by this call.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   onComplete(fn: (x: Either<any, T>) => void): Future<T> {
     this.promise.then(
-      (x) => {
+      x => {
         fn(Either.right(x[0]))
         return x
       },
-      (x) => fn(Either.left(x))
+      x => fn(Either.left(x))
     )
     return this
   }
@@ -522,8 +540,9 @@ export class Future<T> {
    * function is used to compute the contents of a failed Future that'll
    * be returned.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   filter(p: (x: T) => boolean, ifFail: (x: T) => any): Future<T> {
-    return this.flatMap((x) => (p(x) ? Future.ok(x) : Future.failed(ifFail(x))))
+    return this.flatMap(x => (p(x) ? Future.ok(x) : Future.failed(ifFail(x))))
   }
 
   /**
@@ -532,8 +551,10 @@ export class Future<T> {
    * the error contents, and a Future equivalent to the one your
    * function returns will be returned.
    */
+  // promise-primitive: a Future wraps a promise, so its combinators chain on that promise
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   recoverWith(f: (err: any) => Future<T>): Future<T> {
-    return new Future<T>(this.promise.catch((err) => f(err).promise))
+    return new Future<T>(this.promise.catch(err => f(err).promise))
   }
 
   /**

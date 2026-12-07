@@ -1,6 +1,8 @@
+/** A method decorator which binds the method to its instance. */
+// any-boundary: a decorator receives the target and the descriptor of any class
 export function Bind(): MethodDecorator {
   return function <T>(
-    target: Object,
+    target: object,
     propertyKey: string | symbol,
     descriptor: TypedPropertyDescriptor<T>
   ) {

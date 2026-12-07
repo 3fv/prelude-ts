@@ -1,10 +1,7 @@
 # prelude-ts
 
-**ALL** credit goes to the original creator of `prelude-ts`
-
-this is simply a published version with several additions
-
-[![NPM version][npm-image]][npm-url] [![apidoc][apidoc-image]][apidoc-url]
+Credit for the library goes to its original creator; this is a maintained fork
+published as `@3fv/prelude-ts`.
 
 ## Intro
 
@@ -20,14 +17,14 @@ Predicate and Future.
 
 ```typescript
 Vector.of(1, 2, 3)
-  .map((x) => x * 2)
+  .map(x => x * 2)
   .head()
 // => Option.of(2)
 
 Option.sequence(Vector.of(Option.of(1), Option.of(2)))
 // => Option.of(Vector.of(1,2))
 
-Vector.of(1, 2, 3, 4).groupBy((x) => x % 2)
+Vector.of(1, 2, 3, 4).groupBy(x => x % 2)
 // => HashMap.of([0, Vector.of(2,4)],[1, Vector.of(1,3)])
 
 Vector.of(1, 2, 3)
@@ -54,15 +51,15 @@ build items — for instance: `Option.of`, `Vector.of`, `Vector.ofIterable`, and
 so on.
 
 `HashSet` and `HashMap` are implemented using the
-[HAMT algorithm](http://en.wikipedia.org/wiki/Hash_array_mapped_trie), and
-concretely the [hamt_plus library](https://www.npmjs.com/package/hamt_plus).
-`Vector` is implemented through a
+[HAMT algorithm](http://en.wikipedia.org/wiki/Hash_array_mapped_trie), through a
+copy of the hamt_plus library kept in `src/internal/hamt-plus`. `Vector` is
+implemented through a
 [bit-mapped vector trie](http://hypirion.com/musings/understanding-persistent-vector-pt-1)
 and concretely the [list library](https://github.com/funkia/list/), as of 0.7.7.
 In addition, the library is written in idiomatic JavaScript style, with loops
 instead of recursion, so the performance should be good
 ([see benchmarks here comparing to immutable.js and more](https://github.com/emmanueltouzery/prelude-ts/wiki/Benchmarks)).
-`list` and `hamt_plus` are the two only dependencies of prelude-ts.
+`@3fv/guard` and `list` are the only dependencies of prelude-ts.
 
 ## Set, Map and equality
 
@@ -96,66 +93,38 @@ See the
 [User Guide](https://github.com/emmanueltouzery/prelude-ts/wiki/Prelude%E2%88%92ts-user-guide#equality)
 for more details.
 
-## Installation
+## Install
 
-TypeScript must know about `Iterable`, an ES6 feature (but present in most
-browsers) to compile prelude-ts. If you use TypeScript and target ES5, a minimum
-change to your tsconfig.json could be to add:
-
-```json
-"lib": ["DOM", "ES5", "ScriptHost", "es2015.iterable"]
+```sh
+pnpm add @3fv/prelude-ts
 ```
 
-(compared to the default ES5 settings it only adds 'es2015.iterable')
+The package ships ES modules and CommonJS with declarations, and is built for
+ES2022. Everything is exported from the root, `@3fv/prelude-ts`:
 
-### Using in Node.js
-
-Just add the dependency in your `package.json` and start using it (like
-`import { Vector } from "prelude-ts";`, or
-`const { Vector } = require("prelude-ts");` if you use commonjs). Everything
-should work, including type-checking if you use TypeScript. prelude-ts also
-provides pretty-printing in the node REPL.
-
-### Using in the browser
-
-Add the dependency in your `package.json`; TypeScript should automatically
-register the type definitions.
-
-The npm package contains the files `dist/src/prelude_ts.js` and
-`dist/src/prelude_ts.min.js`, which are UMD bundles; they work with other module
-systems and set `prelude_ts` as a window global if no module system is found.
-Include the relevant one in your index.html in script tags:
-
-```html
-<script src="node_modules/prelude-ts/dist/src/prelude_ts.min.js"></script>
+```ts
+import { Option, Vector } from "@3fv/prelude-ts"
 ```
 
-You shouldn't have an issue to import prelude-ts in your application, but if you
-use modules it gets a little more complicated. One solution if you use them is
-to create an `imports.d.ts` file with the following contents:
+Each module is also reachable by its path (`@3fv/prelude-ts/Seq`,
+`@3fv/prelude-ts/Collection`), which is where the abstract types the root leaves
+out live. The `chromeDevToolFormatters` module registers
+[Chrome custom formatters](http://bit.ly/object-formatters) for prelude-ts
+values when imported in a browser.
 
-```typescript
-// https://github.com/Microsoft/TypeScript/issues/3180#issuecomment-283007750
-import * as _P from "prelude-ts"
-export as namespace prelude_ts
-export = _P
-```
+## API
 
-Then in a `.ts` file of your application, outside of a module, you can do:
+| Area        | Exports                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| Values      | `Option` (`Some`, `None`), `Either` (`Left`, `Right`), `Lazy`, `Future`, `Tuple2`                       |
+| Collections | `Vector`, `LinkedList` (`ConsLinkedList`, `EmptyLinkedList`), `Stream`, `HashMap`, `HashSet`            |
+| Functions   | `Function0` to `Function5`, `Predicate`, `constTrue`, `constFalse`, `typeGuard`, `instanceOf`, `typeOf` |
+| Equality    | `areEqual`, `fieldsHashCode`, `hasEquals`, `HasEquals`, `WithEquality`, `Value`                         |
+| Ordering    | `ToOrderable`, `Ordering`, `DescendingOrderable`                                                        |
 
-```typescript
-import Vector = prelude_ts.Vector
-```
+Run `pnpm run docs` to build the API reference.
 
-\- to get values without the namespace.
-
-Finally, if you also include `dist/src/chrome_dev_tools_formatters.js` through a
-`script` tag, and
-[enable Chrome custom formatters](http://bit.ly/object-formatters), then you can
-get
-[a nice display of prelude-ts values in the Chrome debugger](https://raw.githubusercontent.com/wiki/emmanueltouzery/prelude-ts/chrome_formatters.png).
-
-## Wishlist/upcoming features
+## Wishlist and upcoming features
 
 - CharSeq, a string wrapper?
 - Non-empty vector? (already have
@@ -201,56 +170,60 @@ such as TypeScript.
   inspiration for prelude-ts. Note that vavr is inspired by the Scala library,
   so prelude-ts also is, transitively.
 
-## TypeScript version
+## Layout
 
-As of 0.8.2, prelude requires TypeScript 3.1 or newer.
+| Path                                         | Contents                                                                           |
+| -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `src/`                                       | The sources; `src/index.ts` is the root entry point                                |
+| `src/internal/hamt-plus/`                    | The hash array mapped trie behind `HashMap` and `HashSet`                          |
+| `tests/`                                     | Jest tests, which import the package by name                                       |
+| `tests/generated/` (ignored)                 | Tests generated from the code samples of the API documentation                     |
+| `benchmarks/`                                | Benchmarks against immutable.js, hamt and list                                     |
+| `scripts/generators/`                        | The generator of the API documentation tests                                       |
+| `lib/cjs`, `lib/esm` (ignored)               | The build: CommonJS and ES modules with declarations                               |
+| `build/` (ignored)                           | Build info, probes, benchmark output (`build/benchmarks`), API docs (`build/docs`) |
+| `scripts/`, `tests/lint/`, `tests/standard/` | The shared library standard's tooling and checks                                   |
+
+`STYLE.md` is the code style, and `AGENTS.md` describes the repository for
+contributors and coding agents, including every command.
 
 ## Commands
 
-The package manager is pnpm (version pinned by `packageManager` in
-`package.json`; `pnpm-lock.yaml` is committed).
+[pnpm](https://pnpm.io) is the package manager, at the version pinned by the
+`packageManager` field of `package.json`.
 
-| Command             | What it does                                                                                                                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm install`      | Install dependencies                                                                                                                                                                                                           |
-| `pnpm build`        | Compile `src/` to `lib/esm` and `lib/cjs` (with declarations)                                                                                                                                                                  |
-| `pnpm test`         | Build the package, generate the API-doc sample tests into `generated/apidoc-tests/`, compile `tests/` and the generated tests to `lib/test/`, and run them with mocha (needs network access for the documentation link checks) |
-| `pnpm format`       | Apply prettier to every file                                                                                                                                                                                                   |
-| `pnpm format:check` | Check that every file is prettier-formatted                                                                                                                                                                                    |
-| `pnpm docgen`       | Generate the API documentation into `apidoc/`                                                                                                                                                                                  |
-| `pnpm benchmarks`   | Build the package, then compile and run `benchmarks/`                                                                                                                                                                          |
-| `pnpm release`      | Dispatch the `Release` GitHub Actions workflow on `master` with a patch bump (needs the `gh` CLI)                                                                                                                              |
+| Command              | What it does                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| `pnpm build`         | Compiles `src/` to `lib/cjs` and `lib/esm`                                           |
+| `pnpm test`          | Cleans, builds, generates the API documentation tests and runs all tests             |
+| `pnpm test:coverage` | The same, with the 100% coverage threshold on the unit tests                         |
+| `pnpm lint`          | ESLint with the library standard                                                     |
+| `pnpm format`        | Prettier, writing                                                                    |
+| `pnpm run docs`      | Builds the API reference with typedoc into `build/docs`                              |
+| `pnpm benchmarks`    | Builds, compiles `benchmarks/` into `build/benchmarks` and runs them                 |
+| `pnpm check`         | Everything CI runs: format, lint, build, typecheck, coverage, package and API checks |
+| `pnpm dev`           | Rebuilds and reruns the tests on change                                              |
 
-Dependency build scripts run only when allowed in `pnpm-workspace.yaml`
-(`allowBuilds`).
+`docs` is also a built-in pnpm command, so it is run as `pnpm run docs`.
 
-Tests, benchmarks and scripts import the library by its package name
-(`@3fv/prelude-ts`, resolved through `package.json` `exports` to the built
-`lib/`), never by a relative path into `src/`; `tests/ImportBoundaries.ts`
-enforces this.
+The link checks in `tests/network` fetch the pages the documentation links to
+and need network access.
 
 ## Releasing
 
-Releases run entirely in GitHub Actions (`.github/workflows/release.yml`),
-started by `pnpm release` or by
-`gh workflow run release.yml --ref master -f bump=<patch|minor|major|none>` (add
-`-f dist-tag=<tag>` to publish under a tag other than `latest`):
+Releases run in GitHub Actions (`.github/workflows/release.yml`). `pnpm release`
+starts a patch release; `pnpm release:minor` and `pnpm release:major` start the
+others. The same is available as
+`gh workflow run release.yml --ref master -f bump=<patch|minor|major>`, adding
+`-f dist-tag=<tag>` to publish under a tag other than `latest`.
 
-1. The `version` job runs `pnpm version`, which builds the package and commits
-   and tags `vX.Y.Z`, and pushes both to `master`.
-2. The `publish` job checks out that tag, builds it and runs `npm publish`
-   through npm trusted publishing, so no npm token or two-factor prompt is
-   involved. If it fails, re-run that job alone: it publishes the same tag.
-
-`bump=none` publishes the version already in `package.json` at the dispatched
-commit without bumping or tagging.
+1. The version job installs from the lockfile, checks that the lockfile holds no
+   link outside the repository, runs `pnpm check`, then bumps the version,
+   commits, tags `vX.Y.Z` and pushes to `master`.
+2. The publish job checks out that tag, builds it and runs `npm publish` through
+   npm trusted publishing, so no npm token or two-factor prompt is involved. If
+   it fails, re-run that job alone: it publishes the same tag.
 
 Trusted publishing needs a one-time registration of the workflow on npm:
 
     npm trust github @3fv/prelude-ts --repo 3fv/prelude-ts --file release.yml --allow-publish
-
-[npm-image]: https://img.shields.io/npm/v/prelude-ts.svg?style=flat-square
-[npm-url]: https://www.npmjs.com/package/prelude-ts
-[apidoc-image]: http://emmanueltouzery.github.io/prelude.ts/apidoc.svg
-[apidoc-url]:
-  http://emmanueltouzery.github.io/prelude.ts/latest/apidoc/globals.html

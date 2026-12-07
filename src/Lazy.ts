@@ -1,5 +1,5 @@
 import { inspect } from "./Value.js"
-import { toStringHelper } from "./toStringHelper.js"
+import { toStringHelper } from "./toStringUtils.js"
 
 /**
  * Represent a lazily evaluated value. You give a function which
@@ -9,9 +9,14 @@ import { toStringHelper } from "./toStringHelper.js"
  * will be returned: Lazy is memoizing.
  */
 export class Lazy<T> {
+  /** The computation, until it has run. */
   private thunk: (() => T) | undefined
+  /** The held value. */
   private value: T | undefined
 
+  /**
+   * Creates the instance; callers use the static factories.
+   */
   private constructor(thunk: () => T) {
     this.thunk = thunk
   }
@@ -40,6 +45,7 @@ export class Lazy<T> {
    * Returns true if the computation underlying this Lazy was already
    * performed, false otherwise.
    */
+  // raw-null-guard: a thunk is unset once it has been evaluated
   isEvaluated(): boolean {
     return this.thunk === undefined
   }

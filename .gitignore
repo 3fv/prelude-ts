@@ -29,3 +29,17 @@ yarn.lock
 *.log
 
 .DS_Store
+
+# Library standard: build and generated output, coverage and local-only files.
+/lib/
+/coverage/
+/build/
+/tests/generated/
+node_modules/
+.idea/
+*.iml
+.vscode/
+.envrc
+.env
+.env-local
+.DS_Store

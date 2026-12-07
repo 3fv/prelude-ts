@@ -2,7 +2,10 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "lib/esm"
+    "outDir": "lib/esm",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "tsBuildInfoFile": "build/tsbuildinfo/esm.tsbuildinfo"
   },
   "include": ["src"]
 }

@@ -35,10 +35,10 @@ import {
   areEqual,
   hasTrueEquality,
   getHashCode
-} from "./Comparison.js"
-import { contractTrueEquality } from "./Contract.js"
-import { isBoolean, isFunction } from "@3fv/guard"
-import { toStringHelper } from "./toStringHelper.js"
+} from "./comparison.js"
+import { contractTrueEquality } from "./contract.js"
+import { isBoolean, isDefined, isFunction } from "@3fv/guard"
+import { toStringHelper } from "./toStringUtils.js"
 
 /**
  * An Option is either [[Some]] or [[None]]
@@ -46,6 +46,21 @@ import { toStringHelper } from "./toStringHelper.js"
  * @param T the item type
  */
 export type Option<T> = Some<T> | None<T>
+
+/** Returns its argument. */
+function identity<T>(x: T): T {
+  return x
+}
+
+/**
+ * The functions `match` calls: one for the value of a some, one for a none.
+ */
+export interface OptionMatchCases<T, U> {
+  /** Called with the value of a some. */
+  Some: (v: T) => U
+  /** Called when the option is a none. */
+  None: () => U
+}
 
 /**
  * Holds the "static methods" for [[Option]]
@@ -68,6 +83,7 @@ export class OptionStatic {
    *
    * Also see [[OptionStatic.some]], [[OptionStatic.ofNullable]]
    */
+  // raw-null-guard: Option.of wraps null and only undefined is no value
   of<T>(v: T | undefined): Option<T> {
     return v === undefined ? <None<T>>none : new Some(v)
   }
@@ -90,7 +106,7 @@ export class OptionStatic {
    * Also see [[OptionStatic.some]], [[OptionStatic.of]]
    */
   ofNullable<T>(v: T | undefined | null): Option<T> {
-    return v !== undefined && v !== null ? new Some(v) : <None<T>>none
+    return isDefined(v) ? new Some(v) : <None<T>>none
   }
 
   /**
@@ -110,6 +126,7 @@ export class OptionStatic {
    *     => false
    * @param v
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   ofTruthy<T>(v: T): Option<T> {
     return [false, null, undefined, 0, NaN].includes(v as any)
       ? <None<T>>none
@@ -139,7 +156,8 @@ export class OptionStatic {
     // is that sometimes you really want an Option, not a Some.
     // for instance you can't mix an a Some and an Option in a list
     // if you put the Some first, without calling asOption().
-    if (typeof v === "undefined") {
+    // raw-null-guard: only undefined is rejected, Option.some(null) holds null
+    if (v === undefined) {
       throw "Option.some got undefined!"
     }
     return new Some(v)
@@ -192,7 +210,7 @@ export class OptionStatic {
    * Also see [[OptionStatic.traverse]]
    */
   sequence<T>(elts: Iterable<Option<T>>): Option<Vector<T>> {
-    return Option.traverse(elts, (x) => x)
+    return Option.traverse(elts, identity)
   }
 
   /**
@@ -254,7 +272,7 @@ export class OptionStatic {
   liftA2<T, U, V>(
     fn: (v1: T, v2: U) => V
   ): (p1: Option<T>, p2: Option<U>) => Option<V> {
-    return (p1, p2) => p1.flatMap((a1) => p2.map((a2) => fn(a1, a2)))
+    return (p1, p2) => p1.flatMap(a1 => p2.map(a2 => fn(a1, a2)))
   }
 
   /**
@@ -277,12 +295,13 @@ export class OptionStatic {
    * @param A the object property type specifying the parameters for your function
    * @param B the type returned by your function, returned wrapped in an option by liftAp.
    */
+  // any-boundary: the shared empty instance serves every element type
   liftAp<A, B>(
     fn: (x: A) => B
   ): (x: { [K in keyof A]: Option<A[K]> }) => Option<B> {
-    return (x) => {
+    return x => {
       const copy: A = <any>{}
-      for (let p in x) {
+      for (const p in x) {
         if (x[p].isNone()) {
           return Option.none<B>()
         }
@@ -313,6 +332,7 @@ export class OptionStatic {
    *     throws(1,2);
    *     => Option.none()
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   lift<T extends any[], U>(
     fn: (...args: T) => U | undefined
   ): (...args: T) => Option<U> {
@@ -346,6 +366,7 @@ export class OptionStatic {
    *     throws(1,2);
    *     => Option.none()
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   liftNullable<T extends any[], U>(
     fn: (...args: T) => U | null | undefined
   ): (...args: T) => Option<U> {
@@ -412,9 +433,11 @@ export class OptionStatic {
  */
 export const Option = new OptionStatic()
 
+/** Tells whether the option's value has semantic equality. */
+// any-boundary: the wrapped value and the failure are of any type, chosen by the caller
 function optionHasTrueEquality<T>(opt: Option<T>): boolean {
   return opt
-    .flatMap((x) =>
+    .flatMap(x =>
       x && (<any>x).hasTrueEquality
         ? Option.of((<any>x).hasTrueEquality())
         : hasTrueEquality(x)
@@ -433,12 +456,14 @@ function optionHasTrueEquality<T>(opt: Option<T>): boolean {
 export class Some<T> implements Value {
   /**
    * @hidden
+   * @param value the held value
    */
   constructor(private value: T) {}
 
   /**
    * @hidden
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   readonly className: "Some" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
@@ -470,7 +495,7 @@ export class Some<T> implements Value {
    */
   get(): T
   get(orElse: T): T
-  get(orElse?: T | undefined): T {
+  get(_orElse?: T | undefined): T {
     return this.value
   }
 
@@ -478,7 +503,7 @@ export class Some<T> implements Value {
    * Combines two options. If this option is a Some, returns it.
    * If it's a None, returns the other one.
    */
-  orElse(other: Option<T> | (() => Option<T>)): Option<T> {
+  orElse(_other: Option<T> | (() => Option<T>)): Option<T> {
     return this
   }
 
@@ -488,7 +513,7 @@ export class Some<T> implements Value {
    * You can optionally pass a message that'll be used as the
    * exception message.
    */
-  getOrThrow(errorInfo?: Error | string): T {
+  getOrThrow(_errorInfo?: Error | string): T {
     return this.value
   }
 
@@ -524,7 +549,7 @@ export class Some<T> implements Value {
    *     Option.none<number>().getOrNull()
    *     => null
    */
-  getOrNull(): T | null {
+  getOrNull(): T {
     return this.value
   }
 
@@ -532,7 +557,7 @@ export class Some<T> implements Value {
    * Get the value from this option; if it's a None (no value
    * present), then return the default value that you give.
    */
-  getOrElse(alt: T): T {
+  getOrElse(_alt: T): T {
     return this.value
   }
 
@@ -546,7 +571,7 @@ export class Some<T> implements Value {
    *     Option.none<number>().getOrCall(() => 6)
    *     => 6
    */
-  getOrCall(fn: () => T): T {
+  getOrCall(_fn: () => T): T {
     return this.value
   }
 
@@ -597,6 +622,7 @@ export class Some<T> implements Value {
    * @param fn
    * @return {this}
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   tap(fn: (v: T) => any): Option<T> {
     return this.ifSome(fn)
   }
@@ -627,6 +653,7 @@ export class Some<T> implements Value {
    * @param predicate
    * @return {this}
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   tapIf(
     predicate: boolean | ((v: T) => boolean),
     fn: (v: T) => any
@@ -634,8 +661,8 @@ export class Some<T> implements Value {
     const isTrue = isBoolean(predicate)
       ? predicate === true
       : isFunction(predicate)
-      ? predicate(this.value)
-      : false
+        ? predicate(this.value)
+        : false
     return isTrue ? this.tap(fn) : this
   }
 
@@ -691,7 +718,7 @@ export class Some<T> implements Value {
    * Execute a side-effecting function if the option
    * is a None; returns the option.
    */
-  ifNone(fn: () => void): Option<T> {
+  ifNone(_fn: () => void): Option<T> {
     return this
   }
 
@@ -706,7 +733,7 @@ export class Some<T> implements Value {
    *     });
    *     => "got 5"
    */
-  match<U>(cases: { Some: (v: T) => U; None: () => U }): U {
+  match<U>(cases: OptionMatchCases<T, U>): U {
     return cases.Some(this.value)
   }
 
@@ -731,7 +758,7 @@ export class Some<T> implements Value {
    * Convert to an either. You must provide a left value
    * in case this is a None.
    */
-  toEither<L>(left: L): Either<L, T> {
+  toEither<L>(_left: L): Either<L, T> {
     return Either.right<L, T>(this.value)
   }
 
@@ -743,7 +770,8 @@ export class Some<T> implements Value {
     return this
   }
 
-  hasTrueEquality<T>(): boolean {
+  /** Tells whether the held value has semantic equality (`equals` and `hashCode`) or is a primitive. */
+  hasTrueEquality(): boolean {
     return optionHasTrueEquality(this)
   }
 
@@ -752,6 +780,7 @@ export class Some<T> implements Value {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // any-boundary: the shared empty instance serves every element type
   equals(other: Option<T & WithEquality>): boolean {
     if (<any>other === this) {
       return true
@@ -803,6 +832,7 @@ export class None<T> implements Value {
   /**
    * @hidden
    */
+  // any-boundary: the shared empty instance serves every element type
   readonly className: "None" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
@@ -852,7 +882,7 @@ export class None<T> implements Value {
    * Returns true if the option is a Some and contains the
    * value you give, false otherwise.
    */
-  contains(v: T & WithEquality): boolean {
+  contains(_v: T & WithEquality): boolean {
     return false
   }
 
@@ -900,7 +930,7 @@ export class None<T> implements Value {
    *     Option.none<number>().getOrNull()
    *     => null
    */
-  getOrNull(): T | null {
+  getOrNull(): T {
     return null
   }
 
@@ -938,7 +968,7 @@ export class None<T> implements Value {
    *
    * Also see [[None.mapNullable]], [[None.flatMap]]
    */
-  map<U>(fn: (v: T) => U): Option<U> {
+  map<U>(_fn: (v: T) => U): Option<U> {
     return <None<U>>none
   }
 
@@ -951,7 +981,8 @@ export class None<T> implements Value {
    * @param predicate
    * @return {this}
    */
-  mapIf(predicate: (v: T) => boolean, fn: (v: T) => any): Option<T> {
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  mapIf(_predicate: (v: T) => boolean, _fn: (v: T) => any): Option<T> {
     return this
   }
 
@@ -969,7 +1000,7 @@ export class None<T> implements Value {
    *
    * Also see [[None.map]], [[None.flatMap]]
    */
-  mapNullable<U>(fn: (v: T) => U | null | undefined): Option<U> {
+  mapNullable<U>(_fn: (v: T) => U | null | undefined): Option<U> {
     return <None<U>>none
   }
 
@@ -979,7 +1010,7 @@ export class None<T> implements Value {
    * If the option is a None, return none.
    * This is the monadic bind.
    */
-  flatMap<U>(mapper: (v: T) => Option<U>): Option<U> {
+  flatMap<U>(_mapper: (v: T) => Option<U>): Option<U> {
     return <None<U>>none
   }
 
@@ -990,7 +1021,7 @@ export class None<T> implements Value {
    */
   filter<U extends T>(fn: (v: T) => v is U): Option<U>
   filter(fn: (v: T) => boolean): Option<T>
-  filter(fn: (v: T) => boolean): Option<T> {
+  filter(_fn: (v: T) => boolean): Option<T> {
     return <None<T>>none
   }
 
@@ -998,7 +1029,7 @@ export class None<T> implements Value {
    * Execute a side-effecting function if the option
    * is a Some; returns the option.
    */
-  ifSome(fn: (v: T) => void): Option<T> {
+  ifSome(_fn: (v: T) => void): Option<T> {
     return this
   }
 
@@ -1017,7 +1048,8 @@ export class None<T> implements Value {
    * @param fn
    * @return {this}
    */
-  tap(fn: (v: T) => any): Option<T> {
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  tap(_fn: (v: T) => any): Option<T> {
     return this
   }
 
@@ -1030,9 +1062,10 @@ export class None<T> implements Value {
    * @param predicate
    * @return {this}
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   tapIf(
-    predicate: boolean | ((v: T) => boolean),
-    fn: (v: T) => any
+    _predicate: boolean | ((v: T) => boolean),
+    _fn: (v: T) => any
   ): Option<T> {
     return this
   }
@@ -1048,7 +1081,7 @@ export class None<T> implements Value {
    *     });
    *     => "got 5"
    */
-  match<U>(cases: { Some: (v: T) => U; None: () => U }): U {
+  match<U>(cases: OptionMatchCases<T, U>): U {
     return cases.None()
   }
 
@@ -1085,7 +1118,8 @@ export class None<T> implements Value {
     return fn()
   }
 
-  hasTrueEquality<T>(): boolean {
+  /** Tells whether the held value has semantic equality (`equals` and `hashCode`) or is a primitive. */
+  hasTrueEquality(): boolean {
     return optionHasTrueEquality(this)
   }
 
@@ -1125,6 +1159,7 @@ export class None<T> implements Value {
 /**
  * @hidden
  */
+// any-boundary: the shared empty instance serves every element type
 export const none = new None<any>()
 
 /**

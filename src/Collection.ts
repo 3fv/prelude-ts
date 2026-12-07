@@ -1,14 +1,14 @@
-import { WithEquality, Ordering, ToOrderable } from "./Comparison.js"
+import { WithEquality, Ordering, ToOrderable } from "./comparison.js"
 import { Value } from "./Value.js"
 import { Option } from "./Option.js"
 import { HashMap } from "./HashMap.js"
 import { Foldable } from "./Foldable.js"
 import { ToString } from "./ToString.js"
 
+/** A collection of elements, the common ground of the sequences and sets. */
+// type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
 export interface Collection<T extends ToString>
-  extends Value,
-    Iterable<T>,
-    Foldable<T> {
+  extends Value, Iterable<T>, Foldable<T> {
   /**
    * Get the length of the collection.
    */
@@ -31,6 +31,7 @@ export interface Collection<T extends ToString>
    */
   filter<U extends T>(fn: (v: T) => v is U): Collection<U>
 
+  /** Keeps the elements which satisfy the predicate. */
   filter(predicate: (v: T) => boolean): Collection<T>
 
   /**
@@ -47,6 +48,7 @@ export interface Collection<T extends ToString>
     predicate: (v: T) => v is U
   ): [Collection<U>, Collection<Exclude<T, U>>]
 
+  /** Splits the elements in the ones which satisfy the predicate and the rest. */
   partition(predicate: (x: T) => boolean): [Collection<T>, Collection<T>]
 
   /**

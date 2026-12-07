@@ -5,17 +5,17 @@ import {
   hasEquals,
   HasEquals,
   WithEquality
-} from "./Comparison.js"
-import * as SeqHelpers from "./SeqHelpers.js"
-import { contractTrueEquality } from "./Contract.js"
+} from "./comparison.js"
+import * as SeqHelpers from "./seqHelpers.js"
+import { contractTrueEquality } from "./contract.js"
 import { none, None, Option } from "./Option.js"
 import { HashSet } from "./HashSet.js"
 import { Vector } from "./Vector.js"
 import { LinkedList } from "./LinkedList.js"
 import { inspect } from "./Value.js"
 import { ToString } from "./ToString.js"
-import { toStringHelper } from "./toStringHelper.js"
-import hamt from "./internal/hamt_plus/hamt"
+import { toStringHelper } from "./toStringUtils.js"
+import hamt from "./internal/hamt-plus/hamt.js"
 // const hamt: any = require("hamt_plus") as any
 
 // HashMap could extend Collection, conceptually. But I'm
@@ -34,7 +34,9 @@ import hamt from "./internal/hamt_plus/hamt"
 export class HashMap<K extends ToString, V> implements IMap<K, V> {
   /**
    * @hidden
+   * @param hamt the persistent hash trie holding the entries
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   protected constructor(private hamt: any) {}
 
   /**
@@ -61,6 +63,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    *
    *    HashMap.ofIterable(Vector.of<[number,string]>([1,"a"],[2,"b"]));
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   static ofIterable<K, V>(
     entries: Iterable<[K & WithEquality, V]>
   ): HashMap<K, V> {
@@ -71,7 +74,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
       return new EmptyHashMap<K, V>()
     }
     // emptyhashmap.put sets up the custom equality+hashcode
-    let startH = new EmptyHashMap<K, V>().put(
+    const startH = new EmptyHashMap<K, V>().put(
       curItem.value[0],
       curItem.value[1]
     ).hamt
@@ -96,21 +99,23 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    *     HashMap.ofObjectDictionary<number>({a:1,b:2})
    *     => HashMap.of(["a",1],["b",2])
    */
-  static ofObjectDictionary<V>(object: {
-    [index: string]: V | undefined
-  }): HashMap<string, V> {
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
+  static ofObjectDictionary<V>(
+    object: Record<string, V | undefined>
+  ): HashMap<string, V> {
     // no need to bother with the proper equals & hashcode
     // as I know the key type supports ===
-    const h: any = hamt.make().beginMutation()
-    for (let property in object) {
+    const h: any = hamt.create().beginMutation()
+    for (const property in object) {
       // the reason we strip entries with undefined values on
       // import from object dictionaries are: sanity, and also
       // partial object definitions like {[TKey in MyEnum]?:number}
       // where typescript sees the value type as 'number|undefined'
       // (there is a test covering that)
+      // raw-null-guard: only undefined entries are stripped, a null value is kept
       if (
-        object.hasOwnProperty(property) &&
-        typeof object[property] !== "undefined"
+        Object.prototype.hasOwnProperty.call(object, property) &&
+        object[property] !== undefined
       ) {
         h.set(property, object[property])
       }
@@ -173,10 +178,10 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
     // and check them separately.
     return (
       Option.of(this.hamt.entries().next().value)
-        .map((x) => x[0])
+        .map(x => x[0])
         .hasTrueEquality() &&
       Option.of(this.hamt.entries().next().value)
-        .map((x) => x[1])
+        .map(x => x[1])
         .hasTrueEquality()
     )
   }
@@ -211,6 +216,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * @param v the value
    * @param merge a function to merge old and new values in case of conflict.
    */
+  // raw-null-guard: the update function receives undefined for an absent key, while null is a stored value
   putWithMerge(
     k: K & WithEquality,
     v: V,
@@ -238,9 +244,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * return Some of its value, otherwise return None.
    */
   single(): Option<[K, V]> {
-    return this.hamt.size === 1
-      ? Option.of(this.hamt.entries().next().value)
-      : Option.none()
+    return SeqHelpers.singleOf(this.hamt.size, () => this.hamt.entries())
   }
 
   /**
@@ -288,14 +292,10 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
     elts: Iterable<[K & WithEquality, V]>,
     merge: (v1: V, v2: V) => V
   ): HashMap<K, V> {
-    const iterator = elts[Symbol.iterator]()
-    let map: HashMap<K, V> = this
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      map = map.putWithMerge(curItem.value[0], curItem.value[1], merge)
-      curItem = iterator.next()
-    }
-    return map
+    return Vector.ofIterable(elts).foldLeft<HashMap<K, V>>(
+      this,
+      (map, [key, value]) => map.putWithMerge(key, value, merge)
+    )
   }
 
   /**
@@ -333,11 +333,8 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * Call a function for element in the collection.
    */
   forEach(fun: (x: [K, V]) => void): HashMap<K, V> {
-    const iterator: Iterator<[K, V]> = this.hamt.entries()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      fun(curItem.value)
-      curItem = iterator.next()
+    for (const entry of this.hamt.entries()) {
+      fun(entry)
     }
     return this
   }
@@ -360,13 +357,10 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * elements in the collection.
    */
   allMatch(predicate: (k: K, v: V) => boolean): boolean {
-    const iterator: Iterator<[K, V]> = this.hamt.entries()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (!predicate(curItem.value[0], curItem.value[1])) {
+    for (const [key, value] of this.hamt.entries()) {
+      if (!predicate(key, value)) {
         return false
       }
-      curItem = iterator.next()
     }
     return true
   }
@@ -376,13 +370,10 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * element in the collection.
    */
   anyMatch(predicate: (k: K, v: V) => boolean): boolean {
-    const iterator: Iterator<[K, V]> = this.hamt.entries()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (predicate(curItem.value[0], curItem.value[1])) {
+    for (const [key, value] of this.hamt.entries()) {
+      if (predicate(key, value)) {
         return true
       }
-      curItem = iterator.next()
     }
     return false
   }
@@ -414,20 +405,16 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * build a new collection holding only the elements
    * for which the predicate returned true.
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   filter(predicate: (k: K, v: V) => boolean): HashMap<K, V> {
     return new HashMap<K, V>(
-      hamt
-        .make({ hash: this.hamt._config.hash, keyEq: this.hamt._config.keyEq })
-        .mutate((h: any) => {
-          const iterator: Iterator<[K, V]> = this.hamt.entries()
-          let curItem = iterator.next()
-          while (!curItem.done) {
-            if (predicate(curItem.value[0], curItem.value[1])) {
-              h.set(curItem.value[0], curItem.value[1])
-            }
-            curItem = iterator.next()
+      this.hamt.emptyLike().mutate((h: any) => {
+        for (const [key, value] of this.hamt.entries()) {
+          if (predicate(key, value)) {
+            h.set(key, value)
           }
-        })
+        }
+      })
     )
   }
 
@@ -447,13 +434,10 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    *     => Option.none<[number,string]>()
    */
   findAny(predicate: (k: K, v: V) => boolean): Option<[K, V]> {
-    const iterator: Iterator<[K, V]> = this.hamt.entries()
-    let curItem = iterator.next()
-    while (!curItem.done) {
-      if (predicate(curItem.value[0], curItem.value[1])) {
-        return Option.of(curItem.value)
+    for (const entry of this.hamt.entries()) {
+      if (predicate(entry[0], entry[1])) {
+        return Option.of(entry)
       }
-      curItem = iterator.next()
     }
     return Option.none<[K, V]>()
   }
@@ -469,7 +453,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
   filterKeys<U extends K>(fn: (v: K) => v is U): HashMap<U, V>
   filterKeys(predicate: (k: K) => boolean): HashMap<K, V>
   filterKeys(predicate: (k: K) => boolean): HashMap<K, V> {
-    return this.filter((k, v) => predicate(k))
+    return this.filter((k, _v) => predicate(k))
   }
 
   /**
@@ -550,6 +534,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * No starting value. The order in which the elements are
    * passed to the combining function is undetermined.
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   reduce(combine: (v1: [K, V], v2: [K, V]) => [K, V]): Option<[K, V]> {
     // not really glorious with any...
     return <Option<[K, V]>>SeqHelpers.reduce<any>(<any>this, combine)
@@ -594,10 +579,10 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    *         .toObjectDictionary(x=>x);
    *     => {a:1,b:2}
    */
-  toObjectDictionary(keyConvert: (k: K) => string = (k) => k.toString()): {
-    [index: string]: V
-  } {
-    return this.foldLeft<{ [index: string]: V }>({}, (soFar, cur) => {
+  toObjectDictionary(
+    keyConvert: (k: K) => string = k => k.toString()
+  ): Record<string, V> {
+    return this.foldLeft<Record<string, V>>({}, (soFar, cur) => {
       soFar[keyConvert(cur[0])] = cur[1]
       return soFar
     })
@@ -631,6 +616,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * Transform this value to another value type.
    * Enables fluent-style programming by chaining calls.
    */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
   transform<U>(converter: (x: HashMap<K, V>) => U): U {
     return converter(this)
   }
@@ -640,6 +626,8 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // raw-null-guard: undefined is a real value of a map, equal only to undefined, and null is a different value
+  // any-boundary: the shared empty instance serves every element type
   equals(other: IMap<K & WithEquality, V & WithEquality>): boolean {
     if (<any>other === this) {
       return true
@@ -660,18 +648,24 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
     const keys: Array<K & WithEquality> = Array.from<K & WithEquality>(
       this.hamt.keys()
     )
-    for (let k of keys) {
-      const myVal: V | null | undefined = this.hamt.get(k)
-      const hisVal: V | null | undefined = other.get(k).getOrUndefined()
-      if (myVal === undefined || hisVal === undefined) {
+    for (const k of keys) {
+      const myVal: V | null | undefined = this.hamt.get(k),
+        hisVal: V | null | undefined = other.get(k).getOrUndefined()
+      if (!other.containsKey(k)) {
         return false
       }
-      if (!areEqual(myVal, hisVal)) {
+      // undefined is a real value: equal only to undefined
+      const valuesEqual =
+        myVal === undefined || hisVal === undefined
+          ? myVal === hisVal
+          : areEqual(myVal, hisVal)
+      if (!valuesEqual) {
         return false
       }
     }
     return true
   }
+  // jscpd:ignore-end
 
   /**
    * Get a number for that object. Two different values
@@ -681,7 +675,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
   hashCode(): number {
     return this.hamt.fold(
       (acc: number, value: V, key: K & WithEquality) =>
-        getHashCode(key) + getHashCode(value),
+        acc + getHashCode(key) + getHashCode(value),
       0
     )
   }
@@ -689,6 +683,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
   /*
    * Get a human-friendly string representation of that value.
    */
+  /** A readable representation of the value. */
   toString(): string {
     return (
       "HashMap(" +
@@ -706,6 +701,7 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
     )
   }
 
+  /** The representation Node's `util.inspect` prints. */
   [inspect](): string {
     return this.toString()
   }
@@ -715,50 +711,64 @@ export class HashMap<K extends ToString, V> implements IMap<K, V> {
 // because i don't know how to get the hash & keyset
 // functions for the keys without a key value to get
 // the functions from
+/** The map without entries; there is one shared instance. */
 class EmptyHashMap<K, V> extends HashMap<K, V> {
+  /**
+   * Creates the shared empty instance.
+   *
+   * @param get the get
+   */
   constructor() {
     super({}) // we must override all the functions
   }
 
-  get(k: K & WithEquality): Option<V> {
+  /** The value for the key, as an `Option`; for the empty collection this is trivial. */
+  get(_k: K & WithEquality): Option<V> {
     return <None<V>>none
   }
 
+  /** An iterator over the elements; for the empty collection this is trivial. */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   [Symbol.iterator](): Iterator<[K, V]> {
     return { next: () => ({ done: true, value: <any>undefined }) }
   }
 
+  /** A map with the entry added; a previous value of the key is replaced; for the empty collection this is trivial. */
   put(k: K & WithEquality, v: V): HashMap<K, V> {
     contractTrueEquality("Error building a HashMap", k)
     if (hasEquals(k)) {
       return new HashMap<K, V>(
         hamt
-          .make({
+          .create({
             hash: (v: K & HasEquals) => v.hashCode(),
             keyEq: (a: K & HasEquals, b: K & HasEquals) => a.equals(b)
           })
           .set(k, v)
       )
     }
-    return new HashMap<K, V>(hamt.make().set(k, v))
+    return new HashMap<K, V>(hamt.create().set(k, v))
   }
 
-  remove(k: K & WithEquality): HashMap<K, V> {
+  /** A copy without the given element or key; for the empty collection this is trivial. */
+  remove(_k: K & WithEquality): HashMap<K, V> {
     return this
   }
 
+  /** Tells whether the held value has semantic equality (`equals` and `hashCode`) or is a primitive; for the empty collection this is trivial. */
   hasTrueEquality(): boolean {
     return true
   }
 
+  /** Adds the entry; when the key exists, the merge function combines the old and the new value; for the empty collection this is trivial. */
   putWithMerge(
     k: K & WithEquality,
     v: V,
-    merge: (v1: V, v2: V) => V
+    _merge: (v1: V, v2: V) => V
   ): HashMap<K, V> {
     return this.put(k, v)
   }
 
+  /** The number of elements; for the empty collection this is trivial. */
   length(): number {
     return 0
   }
@@ -771,108 +781,127 @@ class EmptyHashMap<K, V> extends HashMap<K, V> {
     return Option.none<[K, V]>()
   }
 
+  /** Tells whether there are no elements; for the empty collection this is trivial. */
   isEmpty(): boolean {
     return true
   }
 
+  /** The keys of the map, as a set; for the empty collection this is trivial. */
   keySet(): HashSet<K> {
     return HashSet.empty<K>()
   }
 
+  /** The values of the map; for the empty collection this is trivial. */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   valueIterable(): Iterable<V> {
-    return {
-      [Symbol.iterator](): Iterator<V> {
-        return {
-          next(): IteratorResult<V> {
-            return {
-              done: true,
-              value: <any>undefined
-            }
-          }
-        }
-      }
-    }
+    return []
   }
 
+  /** Merges another map into this one; the merge function combines the values of a shared key; for the empty collection this is trivial. */
   mergeWith(
     other: Iterable<[K & WithEquality, V]>,
-    merge: (v1: V, v2: V) => V
+    _merge: (v1: V, v2: V) => V
   ): HashMap<K, V> {
     return HashMap.ofIterable(other)
   }
 
+  /** Transforms every element with the function; for the empty collection this is trivial. */
   map<K2, V2>(
-    fn: (k: K & WithEquality, v: V) => [K2 & WithEquality, V2]
+    _fn: (k: K & WithEquality, v: V) => [K2 & WithEquality, V2]
   ): HashMap<K2, V2> {
     return HashMap.empty<K2, V2>()
   }
 
-  mapValues<V2>(fn: (v: V) => V2): HashMap<K, V2> {
+  /** Transforms every value with the function and keeps the keys; for the empty collection this is trivial. */
+  mapValues<V2>(_fn: (v: V) => V2): HashMap<K, V2> {
     return HashMap.empty<K, V2>()
   }
 
-  forEach(fun: (x: [K, V]) => void): HashMap<K, V> {
+  /** Calls the function for every element, then returns the collection; for the empty collection this is trivial. */
+  forEach(_fun: (x: [K, V]) => void): HashMap<K, V> {
     return this
   }
 
-  allMatch(predicate: (k: K, v: V) => boolean): boolean {
+  /** Tells whether every element satisfies the predicate; for the empty collection this is trivial. */
+  allMatch(_predicate: (k: K, v: V) => boolean): boolean {
     return true
   }
 
-  anyMatch(predicate: (k: K, v: V) => boolean): boolean {
+  /** Tells whether at least one element satisfies the predicate; for the empty collection this is trivial. */
+  anyMatch(_predicate: (k: K, v: V) => boolean): boolean {
     return false
   }
 
-  contains(val: [K & WithEquality, V & WithEquality]): boolean {
+  /** Tells whether the collection holds the element; for the empty collection this is trivial. */
+  contains(_val: [K & WithEquality, V & WithEquality]): boolean {
     return false
   }
 
-  containsKey(key: K & WithEquality): boolean {
+  /** Tells whether the map holds the key; for the empty collection this is trivial. */
+  containsKey(_key: K & WithEquality): boolean {
     return false
   }
 
-  filter(predicate: (k: K, v: V) => boolean): HashMap<K, V> {
+  /** Keeps the elements which satisfy the predicate; for the empty collection this is trivial. */
+  filter(_predicate: (k: K, v: V) => boolean): HashMap<K, V> {
     return this
   }
 
-  findAny(predicate: (k: K, v: V) => boolean): Option<[K, V]> {
+  /** An element which satisfies the predicate, if any; for the empty collection this is trivial. */
+  findAny(_predicate: (k: K, v: V) => boolean): Option<[K, V]> {
     return Option.none<[K, V]>()
   }
 
-  foldLeft<U>(zero: U, fn: (soFar: U, cur: [K, V]) => U): U {
+  /** Folds the elements into one value, starting from `zero`; for the empty collection this is trivial. */
+  foldLeft<U>(zero: U, _fn: (soFar: U, cur: [K, V]) => U): U {
     return zero
   }
 
+  /** The elements as an array; for the empty collection this is trivial. */
   toArray(): Array<[K, V]> {
     return []
   }
 
+  /** The elements as a `Vector`; for the empty collection this is trivial. */
   toVector(): Vector<[K, V]> {
     return Vector.empty<[K, V]>()
   }
 
+  /** The elements as a `LinkedList`; for the empty collection this is trivial. */
   toLinkedList(): LinkedList<[K, V]> {
     return LinkedList.empty<[K, V]>()
   }
 
+  /** Tells whether the other value represents the same value; for the empty collection this is trivial. */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
+  // any-boundary: the shared empty instance serves every element type
   equals(other: IMap<K & WithEquality, V & WithEquality>): boolean {
-    if (!other || !other.valueIterable) {
-      return false
-    }
-    return <any>other === emptyHashMap || other.length() === 0
+    return SeqHelpers.equalsEmpty(
+      other,
+      !!other && !!other.valueIterable,
+      emptyHashMap
+    )
   }
 
+  /** A number for the value; equal values give the same number; for the empty collection this is trivial. */
   hashCode(): number {
     return 0
   }
 
+  /** A readable representation of the value; for the empty collection this is trivial. */
   toString(): string {
     return "HashMap()"
   }
+  // jscpd:ignore-end
 }
 
+/** The one empty map. */
+// any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
 const emptyHashMap = new EmptyHashMap<any, any>()
 
+/** Alias of `HashMap.of`. */
 export const hashMapOf = HashMap.of
+/** Alias of `HashMap.ofIterable`. */
 export const hashMapOfIterable = HashMap.ofIterable
+/** Alias of `HashMap.ofObjectDictionary`. */
 export const hashMapOfObject = HashMap.ofObjectDictionary

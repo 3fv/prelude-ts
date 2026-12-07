@@ -27,17 +27,18 @@ import {
   getHashCode,
   Ordering,
   ToOrderable,
-  WithEquality
-} from "./Comparison.js"
-import { contractTrueEquality } from "./Contract.js"
+  WithEquality,
+  DescendingOrderable
+} from "./comparison.js"
+import { contractTrueEquality } from "./contract.js"
 import { inspect } from "./Value.js"
 import { HashMap } from "./HashMap.js"
 import { HashSet } from "./HashSet.js"
 import { IterableArray, Seq } from "./Seq.js"
 import { Stream } from "./Stream.js"
-import * as SeqHelpers from "./SeqHelpers.js"
+import * as SeqHelpers from "./seqHelpers.js"
 import { ToString } from "./ToString.js"
-import { toStringHelper } from "./toStringHelper.js"
+import { toStringHelper } from "./toStringUtils.js"
 
 /**
  * Holds the "static methods" for [[LinkedList]]
@@ -64,6 +65,7 @@ export class LinkedListStatic {
    * an array for instance.
    * @param T the item type
    */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
   ofIterable<T>(elts: Iterable<T>): LinkedList<T> {
     const iterator = elts[Symbol.iterator]()
     let curItem = iterator.next()
@@ -101,6 +103,7 @@ export class LinkedListStatic {
   isNotEmpty<T>(l: LinkedList<T>): l is ConsLinkedList<T> {
     return !l.isEmpty()
   }
+  // jscpd:ignore-end
 
   /**
    * Dual to the foldRight function. Build a collection from a seed.
@@ -144,14 +147,15 @@ export class LinkedListStatic {
    * @param {IterableArray<A>} iterables
    * @return {LinkedList<A>}
    */
+  // any-boundary: the shared empty instance serves every element type
   zip<A extends any[]>(...iterables: IterableArray<A>): LinkedList<A> {
     let r = LinkedList.empty<A>()
-    const iterators = iterables.map((i) => i[Symbol.iterator]())
-    let items = iterators.map((i) => i.next())
+    const iterators = iterables.map(i => i[Symbol.iterator]())
+    let items = iterators.map(i => i.next())
 
-    while (!items.some((item) => item.done)) {
-      r = r.prepend(<any>items.map((item) => item.value))
-      items = iterators.map((i) => i.next())
+    while (!items.some(item => item.done)) {
+      r = r.prepend(<any>items.map(item => item.value))
+      items = iterators.map(i => i.next())
     }
     return r.reverse()
   }
@@ -168,8 +172,7 @@ export const LinkedList = new LinkedListStatic()
  * @param T the item type
  */
 export type LinkedList<T extends ToString> =
-  | EmptyLinkedList<T>
-  | ConsLinkedList<T>
+  EmptyLinkedList<T> | ConsLinkedList<T>
 
 /**
  * EmptyLinkedList is the empty linked list; every non-empty
@@ -178,6 +181,7 @@ export type LinkedList<T extends ToString> =
  * "static methods" available through [[LinkedListStatic]]
  * @param T the item type
  */
+// jscpd:ignore-start: LinkedList and Stream implement the same Seq contract, one strict and one lazy, and share no base class with each other or with Vector and HashSet; a shared base class would change the public class hierarchy
 export class EmptyLinkedList<T extends ToString> implements Seq<T> {
   /**
    * @hidden
@@ -189,6 +193,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
   /**
    * Implementation of the Iterator interface.
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   [Symbol.iterator](): Iterator<T> {
     return {
       next(): IteratorResult<T> {
@@ -203,6 +208,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
   /**
    * @hidden
    */
+  // any-boundary: the shared empty instance serves every element type
   readonly className: "EmptyLinkedList" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
@@ -269,7 +275,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * on LinkedList, which is not a good data structure
    * for random access!
    */
-  get(idx: number): Option<T> {
+  get(_idx: number): Option<T> {
     return Option.none<T>()
   }
 
@@ -278,7 +284,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * return Option.Some of that element if found,
    * Option.None otherwise.
    */
-  find(predicate: (v: T) => boolean): Option<T> {
+  find(_predicate: (v: T) => boolean): Option<T> {
     return Option.none<T>()
   }
 
@@ -286,7 +292,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Returns true if the item is in the collection,
    * false otherwise.
    */
-  contains(v: T & WithEquality): boolean {
+  contains(_v: T & WithEquality): boolean {
     return false
   }
 
@@ -294,7 +300,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Return a new stream keeping only the first n elements
    * from this stream.
    */
-  take(n: number): LinkedList<T> {
+  take(_n: number): LinkedList<T> {
     return this
   }
 
@@ -302,7 +308,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Returns a new collection, discarding the elements
    * after the first element which fails the predicate.
    */
-  takeWhile(predicate: (x: T) => boolean): LinkedList<T> {
+  takeWhile(_predicate: (x: T) => boolean): LinkedList<T> {
     return this
   }
 
@@ -314,7 +320,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,4).takeRightWhile(x => x > 2)
    *     => LinkedList.of(3,4)
    */
-  takeRightWhile(predicate: (x: T) => boolean): LinkedList<T> {
+  takeRightWhile(_predicate: (x: T) => boolean): LinkedList<T> {
     return this
   }
 
@@ -324,7 +330,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * If the collection has less than n elements,
    * returns the empty collection.
    */
-  drop(n: number): LinkedList<T> {
+  drop(_n: number): LinkedList<T> {
     return this
   }
 
@@ -333,7 +339,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * until one element fails the predicate. All elements
    * after that point are retained.
    */
-  dropWhile(predicate: (x: T) => boolean): LinkedList<T> {
+  dropWhile(_predicate: (x: T) => boolean): LinkedList<T> {
     return this
   }
 
@@ -343,7 +349,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * If the collection has less than n elements,
    * returns the empty collection.
    */
-  dropRight(n: number): LinkedList<T> {
+  dropRight(_n: number): LinkedList<T> {
     return this
   }
 
@@ -352,7 +358,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * until one element fails the predicate. All elements
    * before that point are retained.
    */
-  dropRightWhile(predicate: (x: T) => boolean): LinkedList<T> {
+  dropRightWhile(_predicate: (x: T) => boolean): LinkedList<T> {
     return this
   }
 
@@ -366,7 +372,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3).fold(0, (a,b) => a + b);
    *     => 6
    */
-  fold(zero: T, fn: (v1: T, v2: T) => T): T {
+  fold(zero: T, _fn: (v1: T, v2: T) => T): T {
     return zero
   }
 
@@ -384,7 +390,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *           the current collection item, and returning
    *           an updated value.
    */
-  foldLeft<U>(zero: U, fn: (soFar: U, cur: T) => U): U {
+  foldLeft<U>(zero: U, _fn: (soFar: U, cur: T) => U): U {
     return zero
   }
 
@@ -402,7 +408,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *           the previous value , and returning
    *           an updated value.
    */
-  foldRight<U>(zero: U, fn: (cur: T, soFar: U) => U): U {
+  foldRight<U>(zero: U, _fn: (cur: T, soFar: U) => U): U {
     return zero
   }
 
@@ -420,7 +426,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Also see [[LinkedListStatic.zip]] (static version which can more than two
    * iterables)
    */
-  zip<U>(other: Iterable<U>): LinkedList<[T, U]> {
+  zip<U>(_other: Iterable<U>): LinkedList<[T, U]> {
     return <EmptyLinkedList<[T, U]>>emptyLinkedList
   }
 
@@ -432,6 +438,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of("a","b").zipWithIndex().map(([v,idx]) => v+idx);
    *     => LinkedList.of("a0", "b1")
    */
+  // any-boundary: the shared empty instance serves every element type
   zipWithIndex(): LinkedList<[T, number]> {
     return <EmptyLinkedList<[T, number]>>(<any>this)
   }
@@ -455,7 +462,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *    LinkedList.of(1,2,3,4,5,6).span(x => x <3)
    *    => [LinkedList.of(1,2), LinkedList.of(3,4,5,6)]
    */
-  span(predicate: (x: T) => boolean): [LinkedList<T>, LinkedList<T>] {
+  span(_predicate: (x: T) => boolean): [LinkedList<T>, LinkedList<T>] {
     return [this, this]
   }
 
@@ -465,7 +472,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,4,5).splitAt(3)
    *     => [LinkedList.of(1,2,3), LinkedList.of(4,5)]
    */
-  splitAt(index: number): [LinkedList<T>, LinkedList<T>] {
+  splitAt(_index: number): [LinkedList<T>, LinkedList<T>] {
     return [this, this]
   }
 
@@ -479,12 +486,14 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,4).partition(x => x%2===0)
    *     => [LinkedList.of(2,4),LinkedList.of(1,3)]
    */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [LinkedList<U>, LinkedList<Exclude<T, U>>]
   partition(predicate: (x: T) => boolean): [LinkedList<T>, LinkedList<T>]
+  // any-boundary: the shared empty instance serves every element type
   partition<U extends T>(
-    predicate: (v: T) => boolean
+    _predicate: (v: T) => boolean
   ): [LinkedList<U>, LinkedList<any>] {
     return [LinkedList.empty<U>(), LinkedList.empty<T>()]
   }
@@ -498,7 +507,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * also see [[ConsLinkedList.arrangeBy]]
    */
   groupBy<C>(
-    classifier: (v: T) => C & WithEquality
+    _classifier: (v: T) => C & WithEquality
   ): HashMap<C, LinkedList<T>> {
     return HashMap.empty<C, LinkedList<T>>()
   }
@@ -532,6 +541,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
   /*
    * Append multiple elements at the end of this LinkedList.
    */
+  /** A copy with the elements appended at the end; for the empty collection this is trivial. */
   appendAll(elts: Iterable<T>): LinkedList<T> {
     return LinkedList.ofIterable(elts)
   }
@@ -542,7 +552,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,4,3,2,1).removeAll([2,4])
    *     => LinkedList.of(1,3,3,1)
    */
-  removeAll(elts: Iterable<T & WithEquality>): LinkedList<T> {
+  removeAll(_elts: Iterable<T & WithEquality>): LinkedList<T> {
     return this
   }
 
@@ -550,7 +560,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Removes the first element matching the predicate
    * (use [[Seq.filter]] to remove all elements matching a predicate)
    */
-  removeFirst(predicate: (x: T) => boolean): LinkedList<T> {
+  removeFirst(_predicate: (x: T) => boolean): LinkedList<T> {
     return this
   }
 
@@ -572,7 +582,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Return a new collection where each element was transformed
    * by the mapper function you give.
    */
-  map<U>(mapper: (v: T) => U): LinkedList<U> {
+  map<U>(_mapper: (v: T) => U): LinkedList<U> {
     return <EmptyLinkedList<U>>emptyLinkedList
   }
 
@@ -586,7 +596,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *         Option.of(x+1) : Option.none<number>())
    *     => LinkedList.of(3, 7)
    */
-  mapOption<U>(mapper: (v: T) => Option<U>): LinkedList<U> {
+  mapOption<U>(_mapper: (v: T) => Option<U>): LinkedList<U> {
     return <EmptyLinkedList<U>>emptyLinkedList
   }
 
@@ -596,7 +606,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * concatenated.
    * This is the monadic bind.
    */
-  flatMap<U>(mapper: (v: T) => LinkedList<U>): LinkedList<U> {
+  flatMap<U>(_mapper: (v: T) => LinkedList<U>): LinkedList<U> {
     return <EmptyLinkedList<U>>emptyLinkedList
   }
 
@@ -604,7 +614,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Returns true if the predicate returns true for all the
    * elements in the collection.
    */
-  allMatch(predicate: (v: T) => boolean): boolean {
+  allMatch(_predicate: (v: T) => boolean): boolean {
     return true
   }
 
@@ -612,7 +622,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * Returns true if there the predicate returns true for any
    * element in the collection.
    */
-  anyMatch(predicate: (v: T) => boolean): boolean {
+  anyMatch(_predicate: (v: T) => boolean): boolean {
     return false
   }
 
@@ -623,7 +633,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    */
   filter<U extends T>(predicate: (v: T) => v is U): LinkedList<U>
   filter(predicate: (v: T) => boolean): LinkedList<T>
-  filter(predicate: (v: T) => boolean): LinkedList<T> {
+  filter(_predicate: (v: T) => boolean): LinkedList<T> {
     return this
   }
 
@@ -638,7 +648,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *
    * also see [[ConsLinkedList.sortOn]]
    */
-  sortBy(compare: (v1: T, v2: T) => Ordering): LinkedList<T> {
+  sortBy(_compare: (v1: T, v2: T) => Ordering): LinkedList<T> {
     return this
   }
 
@@ -659,7 +669,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * also see [[ConsLinkedList.sortBy]]
    */
   sortOn(
-    ...getKeys: Array<ToOrderable<T> | { desc: ToOrderable<T> }>
+    ..._getKeys: Array<ToOrderable<T> | DescendingOrderable<T>>
   ): LinkedList<T> {
     return this
   }
@@ -671,14 +681,14 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,1,2,3,2,3,1).distinctBy(x => x)
    *     => LinkedList.of(1,2,3)
    */
-  distinctBy<U>(keyExtractor: (x: T) => U & WithEquality): LinkedList<T> {
+  distinctBy<U>(_keyExtractor: (x: T) => U & WithEquality): LinkedList<T> {
     return this
   }
 
   /**
    * Call a function for element in the collection.
    */
-  forEach(fn: (v: T) => void): LinkedList<T> {
+  forEach(_fn: (v: T) => void): LinkedList<T> {
     return this
   }
 
@@ -772,7 +782,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3).scanLeft(0, (soFar,cur)=>soFar+cur)
    *     => LinkedList.of(0,1,3,6)
    */
-  scanLeft<U>(init: U, fn: (soFar: U, cur: T) => U): LinkedList<U> {
+  scanLeft<U>(init: U, _fn: (soFar: U, cur: T) => U): LinkedList<U> {
     return LinkedList.of<U>(init)
   }
 
@@ -785,7 +795,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3).scanRight(0, (cur,soFar)=>soFar+cur)
    *     => LinkedList.of(6,5,3,0)
    */
-  scanRight<U>(init: U, fn: (cur: T, soFar: U) => U): LinkedList<U> {
+  scanRight<U>(init: U, _fn: (cur: T, soFar: U) => U): LinkedList<U> {
     return LinkedList.of<U>(init)
   }
 
@@ -796,7 +806,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3).mkString(", ")
    *     => "1, 2, 3"
    */
-  mkString(separator: string): string {
+  mkString(_separator: string): string {
     return ""
   }
 
@@ -826,7 +836,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3).toMap(x=>[x.toString(), x])
    *     => HashMap.of(["1",1], ["2",2], ["3",3])
    */
-  toMap<K, V>(converter: (x: T) => [K & WithEquality, V]): HashMap<K, V> {
+  toMap<K, V>(_converter: (x: T) => [K & WithEquality, V]): HashMap<K, V> {
     return HashMap.empty<K, V>()
   }
 
@@ -838,7 +848,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,3,4).toSet(x=>x)
    *     => HashSet.of(1,2,3,4)
    */
-  toSet<K>(converter: (x: T) => K & WithEquality): HashSet<K> {
+  toSet<K>(_converter: (x: T) => K & WithEquality): HashSet<K> {
     return HashSet.empty<K>()
   }
 
@@ -850,6 +860,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
     return converter(this)
   }
 
+  /** The value of the property of every element; for the empty collection this is trivial. */
   pluck<K extends keyof T>(key: K): Seq<T[K]> {
     return SeqHelpers.pluck(this, key) // Stream.of(...this.ma);
   }
@@ -860,7 +871,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
    * in memory.
    */
   equals(other: LinkedList<T & WithEquality>): boolean {
-    if (!other) {
+    if (!other || !other.isEmpty) {
       return false
     }
     return other.isEmpty()
@@ -875,6 +886,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
     return 1
   }
 
+  /** The representation Node's `util.inspect` prints; for the empty collection this is trivial. */
   [inspect](): string {
     return this.toString()
   }
@@ -888,6 +900,7 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
     return "LinkedList()"
   }
 }
+// jscpd:ignore-end
 
 /**
  * ConsLinkedList holds a value and a pointer to a next element,
@@ -897,16 +910,42 @@ export class EmptyLinkedList<T extends ToString> implements Seq<T> {
  * "static methods" available through [[LinkedListStatic]]
  * @param T the item type
  */
+// jscpd:ignore-start: LinkedList and Stream implement the same Seq contract, one strict and one lazy, and share no base class with each other or with Vector and HashSet; a shared base class would change the public class hierarchy
 export class ConsLinkedList<T extends ToString> implements Seq<T> {
   /**
    * @hidden
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   readonly className: "ConsLinkedList" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
    * @hidden
    */
-  public constructor(protected value: T, protected _tail: LinkedList<T>) {}
+  public constructor(
+    /** The held value. */
+    protected value: T,
+    /** The rest of the sequence. */
+    protected _tail: LinkedList<T>
+  ) {}
+
+  /**
+   * Visits the elements of `list` from the first one, for as long as
+   * `proceed` returns true, and returns the part of the list where it stopped.
+   */
+  protected static walkWhile<T extends ToString>(
+    list: LinkedList<T>,
+    proceed: (value: T, index: number) => boolean
+  ): LinkedList<T> {
+    let curItem = list,
+      index = 0
+    while (
+      !curItem.isEmpty() &&
+      proceed((<ConsLinkedList<T>>curItem).value, index++)
+    ) {
+      curItem = (<ConsLinkedList<T>>curItem)._tail
+    }
+    return curItem
+  }
 
   /**
    * @hidden
@@ -927,24 +966,14 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Implementation of the Iterator interface.
    */
   [Symbol.iterator](): Iterator<T> {
-    let item: LinkedList<T> = this
-    return {
-      next(): IteratorResult<T> {
-        if (item.isEmpty()) {
-          return { done: true, value: <any>undefined }
-        }
-        const value = item.head().get()
-        item = item.tail().get()
-        return { done: false, value }
-      }
-    }
+    return SeqHelpers.iterateSeq(this)
   }
 
   /**
    * Get the length of the collection.
    */
   length(): number {
-    return this.foldLeft(0, (n, ignored) => n + 1)
+    return this.foldLeft(0, (n, _ignored) => n + 1)
   }
 
   /**
@@ -984,14 +1013,12 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Option.None if it's empty.
    */
   last(): Some<T> {
-    let curItem: LinkedList<T> = this
-    while (true) {
-      const item = (<ConsLinkedList<T>>curItem).value
-      curItem = (<ConsLinkedList<T>>curItem)._tail
-      if (curItem.isEmpty()) {
-        return Option.some(item)
-      }
-    }
+    let item: T
+    ConsLinkedList.walkWhile(this, value => {
+      item = value
+      return true
+    })
+    return Option.some(item)
   }
 
   /**
@@ -1004,17 +1031,15 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * for random access!
    */
   get(idx: number): Option<T> {
-    let curItem: LinkedList<T> = this
-    let i = 0
-    while (!curItem.isEmpty()) {
-      if (i === idx) {
-        const item = curItem.value
-        return Option.of(item)
+    let found = Option.none<T>()
+    ConsLinkedList.walkWhile(this, (value, i) => {
+      if (i !== idx) {
+        return true
       }
-      curItem = curItem._tail
-      ++i
-    }
-    return Option.none<T>()
+      found = Option.of(value)
+      return false
+    })
+    return found
   }
 
   /**
@@ -1023,15 +1048,15 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Option.None otherwise.
    */
   find(predicate: (v: T) => boolean): Option<T> {
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty()) {
-      const item = curItem.value
-      if (predicate(item)) {
-        return Option.of(item)
+    let found = Option.none<T>()
+    ConsLinkedList.walkWhile(this, value => {
+      if (!predicate(value)) {
+        return true
       }
-      curItem = curItem._tail
-    }
-    return Option.none<T>()
+      found = Option.of(value)
+      return false
+    })
+    return found
   }
 
   /**
@@ -1039,7 +1064,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * false otherwise.
    */
   contains(v: T & WithEquality): boolean {
-    return this.find((x) => areEqual(x, v)).isSome()
+    return this.find(x => areEqual(x, v)).isSome()
   }
 
   /**
@@ -1048,12 +1073,13 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   take(n: number): LinkedList<T> {
     let result = <LinkedList<T>>(<EmptyLinkedList<T>>emptyLinkedList)
-    let curItem: LinkedList<T> = this
-    let i = 0
-    while (i++ < n && !curItem.isEmpty()) {
-      result = new ConsLinkedList(curItem.value, result)
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, (value, i) => {
+      if (i >= n) {
+        return false
+      }
+      result = new ConsLinkedList(value, result)
+      return true
+    })
     return result.reverse()
   }
 
@@ -1063,11 +1089,13 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   takeWhile(predicate: (x: T) => boolean): LinkedList<T> {
     let result = <LinkedList<T>>(<EmptyLinkedList<T>>emptyLinkedList)
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty() && predicate(curItem.value)) {
-      result = new ConsLinkedList(curItem.value, result)
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, value => {
+      if (!predicate(value)) {
+        return false
+      }
+      result = new ConsLinkedList(value, result)
+      return true
+    })
     return result.reverse()
   }
 
@@ -1090,12 +1118,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * returns the empty collection.
    */
   drop(n: number): LinkedList<T> {
-    let i = n
-    let curItem: LinkedList<T> = this
-    while (i-- > 0 && !curItem.isEmpty()) {
-      curItem = curItem._tail
-    }
-    return curItem
+    return ConsLinkedList.walkWhile(this, (_value, i) => i < n)
   }
 
   /**
@@ -1104,11 +1127,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * after that point are retained.
    */
   dropWhile(predicate: (x: T) => boolean): LinkedList<T> {
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty() && predicate(curItem.value)) {
-      curItem = curItem._tail
-    }
-    return curItem
+    return ConsLinkedList.walkWhile(this, value => predicate(value))
   }
 
   /**
@@ -1162,11 +1181,10 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   foldLeft<U>(zero: U, fn: (soFar: U, cur: T) => U): U {
     let r = zero
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty()) {
-      r = fn(r, curItem.value)
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, value => {
+      r = fn(r, value)
+      return true
+    })
     return r
   }
 
@@ -1205,18 +1223,15 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
   zip<U>(other: Iterable<U>): LinkedList<[T, U]> {
     const otherIterator = other[Symbol.iterator]()
     let otherCurItem = otherIterator.next()
-
-    let curItem: LinkedList<T> = this
     let result: LinkedList<[T, U]> = <EmptyLinkedList<[T, U]>>emptyLinkedList
-
-    while (!curItem.isEmpty() && !otherCurItem.done) {
-      result = new ConsLinkedList(
-        [curItem.value, otherCurItem.value] as [T, U],
-        result
-      )
-      curItem = curItem._tail
+    ConsLinkedList.walkWhile(this, value => {
+      if (otherCurItem.done) {
+        return false
+      }
+      result = new ConsLinkedList([value, otherCurItem.value] as [T, U], result)
       otherCurItem = otherIterator.next()
-    }
+      return true
+    })
     return result.reverse()
   }
 
@@ -1256,12 +1271,14 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   span(predicate: (x: T) => boolean): [LinkedList<T>, LinkedList<T>] {
     let first: LinkedList<T> = <EmptyLinkedList<T>>emptyLinkedList
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty() && predicate(curItem.value)) {
-      first = new ConsLinkedList(curItem.value, first)
-      curItem = curItem._tail
-    }
-    return [first.reverse(), curItem]
+    const rest = ConsLinkedList.walkWhile(this, value => {
+      if (!predicate(value)) {
+        return false
+      }
+      first = new ConsLinkedList(value, first)
+      return true
+    })
+    return [first.reverse(), rest]
   }
 
   /**
@@ -1272,13 +1289,14 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   splitAt(index: number): [LinkedList<T>, LinkedList<T>] {
     let first: LinkedList<T> = <EmptyLinkedList<T>>emptyLinkedList
-    let curItem: LinkedList<T> = this
-    let i = 0
-    while (i++ < index && !curItem.isEmpty()) {
-      first = new ConsLinkedList(curItem.value, first)
-      curItem = curItem._tail
-    }
-    return [first.reverse(), curItem]
+    const rest = ConsLinkedList.walkWhile(this, (value, i) => {
+      if (i >= index) {
+        return false
+      }
+      first = new ConsLinkedList(value, first)
+      return true
+    })
+    return [first.reverse(), rest]
   }
 
   /**
@@ -1291,6 +1309,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,4).partition(x => x%2===0)
    *     => [LinkedList.of(2,4),LinkedList.of(1,3)]
    */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [LinkedList<U>, LinkedList<Exclude<T, U>>]
@@ -1298,15 +1317,14 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
   partition(predicate: (v: T) => boolean): [LinkedList<T>, LinkedList<T>] {
     let fst = LinkedList.empty<T>()
     let snd = LinkedList.empty<T>()
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty()) {
-      if (predicate(curItem.value)) {
-        fst = new ConsLinkedList(curItem.value, fst)
-      } else {
-        snd = new ConsLinkedList(curItem.value, snd)
+    ConsLinkedList.walkWhile(this, value => {
+      if (predicate(value)) {
+        fst = new ConsLinkedList(value, fst)
+        return true
       }
-      curItem = curItem._tail
-    }
+      snd = new ConsLinkedList(value, snd)
+      return true
+    })
     return [fst.reverse(), snd.reverse()]
   }
 
@@ -1330,7 +1348,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
           (v1: LinkedList<T>, v2: LinkedList<T>) =>
             v1.prepend(v2.single().getOrThrow())
         )
-    ).mapValues((l) => l.reverse())
+    ).mapValues(l => l.reverse())
   }
 
   /**
@@ -1362,6 +1380,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
   /*
    * Append multiple elements at the end of this LinkedList.
    */
+  /** A copy with the elements appended at the end. */
   appendAll(elts: Iterable<T>): LinkedList<T> {
     return LinkedList.ofIterable(elts).prependAll(<LinkedList<T>>this)
   }
@@ -1372,6 +1391,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    *     LinkedList.of(1,2,3,4,3,2,1).removeAll([2,4])
    *     => LinkedList.of(1,3,3,1)
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   removeAll(elts: Iterable<T & WithEquality>): LinkedList<T> {
     return <LinkedList<T>>(<any>SeqHelpers.removeAll(this, elts))
   }
@@ -1381,17 +1401,16 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * (use [[Seq.filter]] to remove all elements matching a predicate)
    */
   removeFirst(predicate: (x: T) => boolean): LinkedList<T> {
-    let curItem: LinkedList<T> = this
     let result: LinkedList<T> = <EmptyLinkedList<T>>emptyLinkedList
     let removed = false
-    while (!curItem.isEmpty()) {
-      if (predicate(curItem.value) && !removed) {
+    ConsLinkedList.walkWhile(this, value => {
+      if (predicate(value) && !removed) {
         removed = true
-      } else {
-        result = new ConsLinkedList(curItem.value, result)
+        return true
       }
-      curItem = curItem._tail
-    }
+      result = new ConsLinkedList(value, result)
+      return true
+    })
     return result.reverse()
   }
 
@@ -1406,13 +1425,12 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Prepend multiple elements at the beginning of the collection.
    */
   prependAll(elts: Iterable<T>): LinkedList<T> {
-    let leftToAdd = LinkedList.ofIterable(elts).reverse()
-    let result: LinkedList<T> = this
-    while (!leftToAdd.isEmpty()) {
-      result = new ConsLinkedList(leftToAdd.value, result)
-      leftToAdd = leftToAdd._tail
-    }
-    return result
+    return LinkedList.ofIterable(elts)
+      .reverse()
+      .foldLeft<LinkedList<T>>(
+        this,
+        (result, value) => new ConsLinkedList(value, result)
+      )
   }
 
   /**
@@ -1420,12 +1438,11 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * by the mapper function you give.
    */
   map<U>(mapper: (v: T) => U): LinkedList<U> {
-    let curItem: LinkedList<T> = this
     let result: LinkedList<U> = <EmptyLinkedList<U>>emptyLinkedList
-    while (!curItem.isEmpty()) {
-      result = new ConsLinkedList(mapper(curItem.value), result)
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, value => {
+      result = new ConsLinkedList(mapper(value), result)
+      return true
+    })
     return result.reverse()
   }
 
@@ -1440,15 +1457,14 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    *     => LinkedList.of(3, 7)
    */
   mapOption<U>(mapper: (v: T) => Option<U>): LinkedList<U> {
-    let curItem: LinkedList<T> = this
     let result: LinkedList<U> = <EmptyLinkedList<U>>emptyLinkedList
-    while (!curItem.isEmpty()) {
-      const mapped = mapper(curItem.value)
+    ConsLinkedList.walkWhile(this, value => {
+      const mapped = mapper(value)
       if (mapped.isSome()) {
         result = new ConsLinkedList(mapped.get(), result)
       }
-      curItem = curItem._tail
-    }
+      return true
+    })
     return result.reverse()
   }
 
@@ -1459,12 +1475,11 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * This is the monadic bind.
    */
   flatMap<U>(mapper: (v: T) => LinkedList<U>): LinkedList<U> {
-    let curItem: LinkedList<T> = this
     let result: LinkedList<U> = <EmptyLinkedList<U>>emptyLinkedList
-    while (!curItem.isEmpty()) {
-      result = result.prependAll(mapper(curItem.value).reverse())
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, value => {
+      result = result.prependAll(mapper(value).reverse())
+      return true
+    })
     return result.reverse()
   }
 
@@ -1473,7 +1488,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * elements in the collection.
    */
   allMatch(predicate: (v: T) => boolean): boolean {
-    return this.find((x) => !predicate(x)).isNone()
+    return this.find(x => !predicate(x)).isNone()
   }
 
   /**
@@ -1492,14 +1507,13 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
   filter<U extends T>(predicate: (v: T) => v is U): LinkedList<U>
   filter(predicate: (v: T) => boolean): LinkedList<T>
   filter(predicate: (v: T) => boolean): LinkedList<T> {
-    let curItem: LinkedList<T> = this
     let result: LinkedList<T> = <EmptyLinkedList<T>>emptyLinkedList
-    while (!curItem.isEmpty()) {
-      if (predicate(curItem.value)) {
-        result = new ConsLinkedList(curItem.value, result)
+    ConsLinkedList.walkWhile(this, value => {
+      if (predicate(value)) {
+        result = new ConsLinkedList(value, result)
       }
-      curItem = curItem._tail
-    }
+      return true
+    })
     return result.reverse()
   }
 
@@ -1535,7 +1549,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * also see [[ConsLinkedList.sortBy]]
    */
   sortOn(
-    ...getKeys: Array<ToOrderable<T> | { desc: ToOrderable<T> }>
+    ...getKeys: Array<ToOrderable<T> | DescendingOrderable<T>>
   ): LinkedList<T> {
     return <LinkedList<T>>SeqHelpers.sortOn<T>(this, getKeys)
   }
@@ -1555,11 +1569,10 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Call a function for element in the collection.
    */
   forEach(fn: (v: T) => void): LinkedList<T> {
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty()) {
-      fn(curItem.value)
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, value => {
+      fn(value)
+      return true
+    })
     return this
   }
 
@@ -1654,13 +1667,12 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   scanLeft<U>(init: U, fn: (soFar: U, cur: T) => U): LinkedList<U> {
     let result = LinkedList.of(init)
-    let curItem: LinkedList<T> = this
     let soFar = init
-    while (!curItem.isEmpty()) {
-      soFar = fn(soFar, curItem.value)
+    ConsLinkedList.walkWhile(this, value => {
+      soFar = fn(soFar, value)
       result = new ConsLinkedList(soFar, result)
-      curItem = curItem._tail
-    }
+      return true
+    })
     return result.reverse()
   }
 
@@ -1675,13 +1687,12 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   scanRight<U>(init: U, fn: (cur: T, soFar: U) => U): LinkedList<U> {
     let result = LinkedList.of(init)
-    let curItem: LinkedList<T> = this.reverse()
     let soFar = init
-    while (!curItem.isEmpty()) {
-      soFar = fn(curItem.value, soFar)
+    ConsLinkedList.walkWhile(this.reverse(), value => {
+      soFar = fn(value, soFar)
       result = new ConsLinkedList(soFar, result)
-      curItem = curItem._tail
-    }
+      return true
+    })
     return result
   }
 
@@ -1694,16 +1705,13 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   mkString(separator: string): string {
     let r = ""
-    let curItem: LinkedList<T> = this
-    let isNotFirst = false
-    while (!curItem.isEmpty()) {
-      if (isNotFirst) {
+    ConsLinkedList.walkWhile(this, (value, i) => {
+      if (i > 0) {
         r += separator
       }
-      r += toStringHelper(curItem.value, { quoteStrings: false })
-      curItem = curItem._tail
-      isNotFirst = true
-    }
+      r += toStringHelper(value, { quoteStrings: false })
+      return true
+    })
     return r
   }
 
@@ -1712,12 +1720,11 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Don't do it on an infinite stream!
    */
   toArray(): T[] {
-    let r: T[] = []
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty()) {
-      r.push(curItem.value)
-      curItem = curItem._tail
-    }
+    const r: T[] = []
+    ConsLinkedList.walkWhile(this, value => {
+      r.push(value)
+      return true
+    })
     return r
   }
 
@@ -1768,6 +1775,7 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
     return converter(this)
   }
 
+  /** The value of the property of every element. */
   pluck<K extends keyof T>(key: K): Seq<T[K]> {
     return SeqHelpers.pluck(this, key) // Stream.of(...this.ma);
   }
@@ -1777,6 +1785,8 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // raw-null-guard: undefined is a legitimate element, equal only to undefined, and null is a different element
+  // any-boundary: the shared empty instance serves every element type
   equals(other: LinkedList<T & WithEquality>): boolean {
     if (<any>other === this) {
       return true
@@ -1785,33 +1795,27 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
       return false
     }
     contractTrueEquality("LinkedList.equals", this, other)
-    let myVal: LinkedList<T> = this
-    let hisVal = other
-    while (true) {
-      if (myVal.isEmpty() !== hisVal.isEmpty()) {
+    let hisVal = other,
+      different = false
+    ConsLinkedList.walkWhile(this, myHead => {
+      if (hisVal.isEmpty()) {
+        different = true
         return false
       }
-      if (myVal.isEmpty()) {
-        // they are both empty, end of the stream
-        return true
-      }
-      const myHead = myVal.value
       const hisHead = (<ConsLinkedList<T>>hisVal).value
-
       if ((myHead === undefined) !== (hisHead === undefined)) {
+        different = true
         return false
       }
-      if (myHead === undefined || hisHead === undefined) {
-        // they are both undefined, the || is for TS's flow analysis
-        // so he realizes none of them is undefined after this.
-        continue
-      }
-      if (!areEqual(myHead, hisHead)) {
+      // when both heads are undefined they are equal: go on to the tails
+      if (myHead !== undefined && !areEqual(myHead, hisHead)) {
+        different = true
         return false
       }
-      myVal = myVal._tail
       hisVal = (<ConsLinkedList<T & WithEquality>>hisVal)._tail
-    }
+      return true
+    })
+    return !different && hisVal.isEmpty()
   }
 
   /**
@@ -1821,14 +1825,14 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    */
   hashCode(): number {
     let hash = 1
-    let curItem: LinkedList<T> = this
-    while (!curItem.isEmpty()) {
-      hash = 31 * hash + getHashCode(curItem.value)
-      curItem = curItem._tail
-    }
+    ConsLinkedList.walkWhile(this, value => {
+      hash = 31 * hash + getHashCode(value)
+      return true
+    })
     return hash
   }
 
+  /** The representation Node's `util.inspect` prints. */
   [inspect](): string {
     return this.toString()
   }
@@ -1839,23 +1843,21 @@ export class ConsLinkedList<T extends ToString> implements Seq<T> {
    * Also see [[ConsLinkedList.mkString]]
    */
   toString(): string {
-    let curItem: LinkedList<T> = this
     let result = "LinkedList("
-
-    while (!curItem.isEmpty()) {
-      result += toStringHelper(curItem.value)
-      const tail: LinkedList<T> = curItem._tail
-      curItem = tail
-      if (!curItem.isEmpty()) {
-        result += ", "
-      }
-    }
-
+    ConsLinkedList.walkWhile(this, (value, i) => {
+      result += (i > 0 ? ", " : "") + toStringHelper(value)
+      return true
+    })
     return result + ")"
   }
 }
+// jscpd:ignore-end
 
+/** The one empty list. */
+// any-boundary: the shared empty instance serves every element type
 const emptyLinkedList = new EmptyLinkedList<any>()
 
+/** Alias of `LinkedList.of`. */
 export const linkedListOf = LinkedList.of
+/** Alias of `LinkedList.ofIterable`. */
 export const linkedListOfIterable = LinkedList.ofIterable

@@ -28,8 +28,55 @@ import {
   areEqual,
   hasTrueEquality,
   getHashCode
-} from "./Comparison.js"
-import { contractTrueEquality } from "./Contract.js"
+} from "./comparison.js"
+import { contractTrueEquality } from "./contract.js"
+
+/** Returns its argument. */
+function identity<T>(x: T): T {
+  return x
+}
+
+/** Tells whether the value an either holds has semantic equality. */
+// any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+function holdsTrueEquality(value: any): boolean {
+  return value && value.hasTrueEquality
+    ? value.hasTrueEquality()
+    : hasTrueEquality(value).getOrElse(true)
+}
+
+/** The value held by an either, whichever side it is. */
+// any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+function valueOfEither(either: Either<any, any>): any {
+  return either.isRight() ? either.get() : either.getLeft()
+}
+
+/** Tells whether `other` is an either of the same side as `self` holding an equal value. */
+// any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+function eitherEquals(
+  self: Left<any, any> | Right<any, any>,
+  other: Either<any, any>,
+  isRight: boolean
+): boolean {
+  if (<any>other === self) {
+    return true
+  }
+  if (!other || !other.isRight || other.isRight() !== isRight) {
+    return false
+  }
+  contractTrueEquality("Either.equals", self, other)
+  return areEqual(valueOfEither(self), valueOfEither(other))
+}
+
+/**
+ * The functions `match` calls: one for the value of a left, one for the value
+ * of a right.
+ */
+export interface EitherMatchCases<L, R, U> {
+  /** Called with the value of a left. */
+  Left: (v: L) => U
+  /** Called with the value of a right. */
+  Right: (v: R) => U
+}
 
 /**
  * Holds the "static methods" for [[Either]]
@@ -95,7 +142,7 @@ export class EitherStatic {
    * Also see [[EitherStatic.traverse]]
    */
   sequence<L, R>(elts: Iterable<Either<L, R>>): Either<L, Vector<R>> {
-    return Either.traverse(elts, (x) => x)
+    return Either.traverse(elts, identity)
   }
 
   /**
@@ -117,6 +164,8 @@ export class EitherStatic {
    *
    * Also see [[EitherStatic.sequence]]
    */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
+  // any-boundary: the shared empty instance serves every element type
   traverse<T, L, R>(
     elts: Iterable<T>,
     fn: (x: T) => Either<L, R>
@@ -134,6 +183,7 @@ export class EitherStatic {
     }
     return Either.right<L, Vector<R>>(r)
   }
+  // jscpd:ignore-end
 
   /**
    * Turns a list of eithers in an either containing a list of items.
@@ -158,11 +208,9 @@ export class EitherStatic {
   ): Either<Vector<L>, Vector<R>> {
     const [lefts, rights] = Vector.ofIterable(elts).partition(Either.isLeft)
     if (lefts.isEmpty()) {
-      return Either.right<Vector<L>, Vector<R>>(
-        rights.map((r) => r.getOrThrow())
-      )
+      return Either.right<Vector<L>, Vector<R>>(rights.map(r => r.getOrThrow()))
     }
-    return Either.left<Vector<L>, Vector<R>>(lefts.map((l) => l.getLeft()))
+    return Either.left<Vector<L>, Vector<R>>(lefts.map(l => l.getLeft()))
   }
 
   /**
@@ -193,9 +241,9 @@ export class EitherStatic {
    */
   liftA2<R1, R2, L, V>(
     fn: (v1: R1, v2: R2) => V,
-    leftWitness?: L
+    _leftWitness?: L
   ): (p1: Either<L, R1>, p2: Either<L, R2>) => Either<L, V> {
-    return (p1, p2) => p1.flatMap((a1) => p2.map((a2) => fn(a1, a2)))
+    return (p1, p2) => p1.flatMap(a1 => p2.map(a2 => fn(a1, a2)))
   }
 
   /**
@@ -226,13 +274,14 @@ export class EitherStatic {
    * @param A the object property type specifying the parameters for your function
    * @param B the type returned by your function, returned wrapped in an either by liftAp.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   liftAp<L, A, B>(
     fn: (x: A) => B,
-    leftWitness?: L
+    _leftWitness?: L
   ): (x: { [K in keyof A]: Either<L, A[K]> }) => Either<L, B> {
-    return (x) => {
+    return x => {
       const copy: A = <any>{}
-      for (let p in x) {
+      for (const p in x) {
         if (x[p].isLeft()) {
           return <Either<L, B>>(<any>x[p])
         }
@@ -273,26 +322,25 @@ export class EitherStatic {
    * @param A the object property type specifying the parameters for your function
    * @param B the type returned by your function, returned wrapped in an either by liftAp.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   liftApAcc<L, A, B>(
     fn: (x: A) => B,
-    leftWitness?: L
+    _leftWitness?: L
   ): (x: { [K in keyof A]: Either<L, A[K]> }) => Either<Vector<L>, B> {
     const leftErrs: L[] = []
-    return (x) => {
+    return x => {
       const copy: A = <any>{}
-      for (let p in x) {
+      for (const p in x) {
         const field = x[p]
         if (field.isLeft()) {
           leftErrs.push(field.getLeft())
-        } else {
-          copy[p] = x[p].getOrThrow()
+          continue
         }
+        copy[p] = x[p].getOrThrow()
       }
-      if (leftErrs.length === 0) {
-        return Either.right<Vector<L>, B>(fn(copy))
-      } else {
-        return Either.left<Vector<L>, B>(Vector.ofIterable(leftErrs))
-      }
+      return leftErrs.length === 0
+        ? Either.right<Vector<L>, B>(fn(copy))
+        : Either.left<Vector<L>, B>(Vector.ofIterable(leftErrs))
     }
   }
 
@@ -322,9 +370,11 @@ export class EitherStatic {
    *     throws();
    *     => Either.left("x")
    */
+  // raw-null-guard: a partial function signals no result with undefined, and null is a result
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   lift<T extends any[], L, U>(
     fn: (...args: T) => U,
-    witness?: L
+    _witness?: L
   ): (...args: T) => Either<L, U> {
     return ((...args: T) => {
       try {
@@ -367,7 +417,8 @@ export class EitherStatic {
    */
   try<L, T>(fn: () => T, witness: L): Either<L, T>
   try<T, Err extends Error = Error>(fn: () => T): Either<Err, T>
-  try(fn: () => any, witness: any = undefined) {
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  try(fn: () => any, _witness: any = undefined) {
     return Either.lift(fn)()
   }
 }
@@ -393,11 +444,17 @@ export type Either<L, R> = Left<L, R> | Right<L, R>
  * @param R the "right" item type 'success'
  */
 export class Left<L, R> implements Value {
+  /**
+   * Creates the instance; callers use the static factories.
+   *
+   * @param value the held value
+   */
   constructor(private value: L) {}
 
   /**
    * @hidden
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   readonly className: "Left" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
@@ -417,7 +474,7 @@ export class Left<L, R> implements Value {
   /**
    * Returns true if this is either is a right and contains the value you give.
    */
-  contains(val: R & WithEquality): boolean {
+  contains(_val: R & WithEquality): boolean {
     return false
   }
 
@@ -425,7 +482,8 @@ export class Left<L, R> implements Value {
    * If this either is a right, applies the function you give
    * to its contents and build a new right either, otherwise return this.
    */
-  map<U>(fn: (x: R) => U): Either<L, U> {
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  map<U>(_fn: (x: R) => U): Either<L, U> {
     return <any>this
   }
 
@@ -435,7 +493,8 @@ export class Left<L, R> implements Value {
    * returns this.
    * This is the monadic bind.
    */
-  flatMap<U>(fn: (x: R) => Either<L, U>): Either<L, U> {
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  flatMap<U>(_fn: (x: R) => Either<L, U>): Either<L, U> {
     return <any>this
   }
 
@@ -452,7 +511,7 @@ export class Left<L, R> implements Value {
    * Map the either: you give a function to apply to the value,
    * a function in case it's a left, a function in case it's a right.
    */
-  bimap<S, T>(fnL: (x: L) => S, fnR: (x: R) => T): Either<S, T> {
+  bimap<S, T>(fnL: (x: L) => S, _fnR: (x: R) => T): Either<S, T> {
     return new Left<S, T>(fnL(this.value))
   }
 
@@ -468,7 +527,7 @@ export class Left<L, R> implements Value {
    *         .filter(x => x >= 0, v => "got negative value: " + v);
    *     => Either.left<string,number>("got negative value: -3")
    */
-  filter(p: (x: R) => boolean, filterVal: (x: R) => L): Either<L, R> {
+  filter(_p: (x: R) => boolean, _filterVal: (x: R) => L): Either<L, R> {
     return this
   }
 
@@ -494,7 +553,7 @@ export class Left<L, R> implements Value {
    * Execute a side-effecting function if the either
    * is a right; returns the either.
    */
-  ifRight(fn: (x: R) => void): Either<L, R> {
+  ifRight(_fn: (x: R) => void): Either<L, R> {
     return this
   }
 
@@ -518,7 +577,7 @@ export class Left<L, R> implements Value {
    *     });
    *     => "right 5"
    */
-  match<U>(cases: { Left: (v: L) => U; Right: (v: R) => U }): U {
+  match<U>(cases: EitherMatchCases<L, R, U>): U {
     return cases.Left(this.value)
   }
 
@@ -567,7 +626,8 @@ export class Left<L, R> implements Value {
    * You can optionally pass a message that'll be used as the
    * exception message.
    */
-  getLeftOrThrow(message?: string): L {
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
+  getLeftOrThrow(_message?: string): L {
     return this.value
   }
 
@@ -575,7 +635,7 @@ export class Left<L, R> implements Value {
    * If this either is a left, return its value, else return
    * the value you give.
    */
-  getLeftOrElse(other: L): L {
+  getLeftOrElse(_other: L): L {
     return this.value
   }
 
@@ -584,7 +644,7 @@ export class Left<L, R> implements Value {
    *
    * @param fn
    */
-  getLeftOrCall(fn: () => L): L {
+  getLeftOrCall(_fn: () => L): L {
     return this.value
   }
 
@@ -595,6 +655,7 @@ export class Left<L, R> implements Value {
   toOption(): Option<R> {
     return Option.none<R>()
   }
+  // jscpd:ignore-end
 
   /**
    * Convert to a vector. If it's a left, it's the empty
@@ -610,6 +671,7 @@ export class Left<L, R> implements Value {
    * list, if it's a right, it's a one-element list with
    * the contents of the either.
    */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
   toLinkedList(): LinkedList<R> {
     return LinkedList.empty<R>()
   }
@@ -622,10 +684,10 @@ export class Left<L, R> implements Value {
     return converter(this)
   }
 
+  /** Tells whether the held value has semantic equality (`equals` and `hashCode`) or is a primitive. */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   hasTrueEquality(): boolean {
-    return this.value && (<any>this.value).hasTrueEquality
-      ? (<any>this.value).hasTrueEquality()
-      : hasTrueEquality(this.value).getOrElse(true)
+    return holdsTrueEquality(this.value)
   }
 
   /**
@@ -642,17 +704,11 @@ export class Left<L, R> implements Value {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   equals(other: Either<L & WithEquality, R & WithEquality>): boolean {
-    if (<any>other === this) {
-      return true
-    }
-    if (!other || !other.isRight || other.isRight()) {
-      return false
-    }
-    const leftOther = <Left<L & WithEquality, R & WithEquality>>other
-    contractTrueEquality("Either.equals", this, leftOther)
-    return areEqual(this.value, leftOther.value)
+    return eitherEquals(this, other, false)
   }
+  // jscpd:ignore-end
 
   /**
    * Get a human-friendly string representation of that value.
@@ -677,11 +733,17 @@ export class Left<L, R> implements Value {
  * @param R the "right" item type 'success'
  */
 export class Right<L, R> implements Value {
+  /**
+   * Creates the instance; callers use the static factories.
+   *
+   * @param value the held value
+   */
   constructor(private value: R) {}
 
   /**
    * @hidden
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   readonly className: "Right" = <any>undefined // https://stackoverflow.com/a/47841595/516188
 
   /**
@@ -728,7 +790,8 @@ export class Right<L, R> implements Value {
    * the left value and return a new either left with the result
    * of the function, else return this.
    */
-  mapLeft<U>(fn: (x: L) => U): Either<U, R> {
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
+  mapLeft<U>(_fn: (x: L) => U): Either<U, R> {
     return <any>this
   }
 
@@ -763,7 +826,7 @@ export class Right<L, R> implements Value {
    * Combines two eithers. If this either is a right, returns it.
    * If it's a left, returns the other one.
    */
-  orElse(other: Either<L, R>): Either<L, R> {
+  orElse(_other: Either<L, R>): Either<L, R> {
     return this
   }
 
@@ -773,7 +836,7 @@ export class Right<L, R> implements Value {
    * the left contents, and an Either equivalent to the one your
    * function returns will be returned.
    */
-  recoverWith(recoveryFn: (left: L) => Either<L, R>): Either<L, R> {
+  recoverWith(_recoveryFn: (left: L) => Either<L, R>): Either<L, R> {
     return this
   }
 
@@ -790,7 +853,7 @@ export class Right<L, R> implements Value {
    * Execute a side-effecting function if the either
    * is a left; returns the either.
    */
-  ifLeft(fn: (x: L) => void): Either<L, R> {
+  ifLeft(_fn: (x: L) => void): Either<L, R> {
     return this
   }
 
@@ -805,7 +868,7 @@ export class Right<L, R> implements Value {
    *     });
    *     => "right 5"
    */
-  match<U>(cases: { Left: (v: L) => U; Right: (v: R) => U }): U {
+  match<U>(cases: EitherMatchCases<L, R, U>): U {
     return cases.Right(this.value)
   }
 
@@ -824,7 +887,8 @@ export class Right<L, R> implements Value {
    * You can optionally pass a message that'll be used as the
    * exception message, or an Error object.
    */
-  getOrThrow(errorInfo?: Error | string): R {
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
+  getOrThrow(_errorInfo?: Error | string): R {
     return this.value
   }
 
@@ -832,7 +896,7 @@ export class Right<L, R> implements Value {
    * If this either is a right, return its value, else return
    * the value you give.
    */
-  getOrElse(other: R): R {
+  getOrElse(_other: R): R {
     return this.value
   }
 
@@ -841,7 +905,7 @@ export class Right<L, R> implements Value {
    *
    * @param fn
    */
-  getOrCall(fn: () => R): R {
+  getOrCall(_fn: () => R): R {
     return this.value
   }
 
@@ -854,6 +918,7 @@ export class Right<L, R> implements Value {
   getLeftOrThrow(message?: string): L {
     throw message || "Left.getOrThrow called!"
   }
+  // jscpd:ignore-end
 
   /**
    * If this either is a left, return its value, else return
@@ -906,10 +971,10 @@ export class Right<L, R> implements Value {
     return converter(this)
   }
 
+  /** Tells whether the held value has semantic equality (`equals` and `hashCode`) or is a primitive. */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   hasTrueEquality(): boolean {
-    return this.value && (<any>this.value).hasTrueEquality
-      ? (<any>this.value).hasTrueEquality()
-      : hasTrueEquality(this.value).getOrElse(true)
+    return holdsTrueEquality(this.value)
   }
 
   /**
@@ -926,16 +991,9 @@ export class Right<L, R> implements Value {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // any-boundary: the wrapped value and the failure are of any type, chosen by the caller
   equals(other: Either<L & WithEquality, R & WithEquality>): boolean {
-    if (<any>other === this) {
-      return true
-    }
-    if (!other || !other.isRight || !other.isRight()) {
-      return false
-    }
-    const rightOther = <Right<L & WithEquality, R & WithEquality>>other
-    contractTrueEquality("Either.equals", this, rightOther)
-    return areEqual(this.value, rightOther.value)
+    return eitherEquals(this, other, true)
   }
 
   /**

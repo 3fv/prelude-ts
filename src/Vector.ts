@@ -9,13 +9,14 @@ import {
   getHashCode,
   Ordering,
   ToOrderable,
-  WithEquality
-} from "./Comparison.js"
-import * as SeqHelpers from "./SeqHelpers.js"
+  WithEquality,
+  DescendingOrderable
+} from "./comparison.js"
+import * as SeqHelpers from "./seqHelpers.js"
 import * as L from "list"
 import { ToString } from "./ToString.js"
 import { Bind } from "./decorators/index.js"
-import { toStringHelper } from "./toStringHelper.js"
+import { toStringHelper } from "./toStringUtils.js"
 
 /**
  * A general-purpose list class with all-around good performance.
@@ -26,6 +27,7 @@ import { toStringHelper } from "./toStringHelper.js"
 export class Vector<T extends ToString> implements Seq<T> {
   /**
    * @hidden
+   * @param _list the wrapped list
    */
   // _contents will be undefined only if length===0
   protected constructor(private _list: L.List<T>) {}
@@ -172,7 +174,7 @@ export class Vector<T extends ToString> implements Seq<T> {
     // what if the list allows null or undefined and the newVal is null or
     // undefined? With type erasure then I don't know what equality to use
     // on the next elements
-    const index = L.findIndex((v) => areEqual(v, element), this._list)
+    const index = L.findIndex(v => areEqual(v, element), this._list)
     return index >= 0 ? new Vector(L.update(index, newVal, this._list)) : this
   }
 
@@ -210,6 +212,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    * Append multiple elements at the end of the collection.
    * Note that arrays are also iterables.
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   appendAll(elts: Iterable<T>): Vector<T> {
     if ((<any>elts)._list && (<any>elts).replace) {
       // elts is a vector too
@@ -224,6 +227,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    *     Vector.of(1,2,3,4,3,2,1).removeAll([2,4])
    *     => Vector.of(1,3,3,1)
    */
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   removeAll(elts: Iterable<T & WithEquality>): Vector<T> {
     return <Vector<T>>(<any>SeqHelpers.removeAll(this, elts))
   }
@@ -254,6 +258,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    *     Vector.of(1,2,3).init()
    *     => Vector.of(1,2)
    */
+  // jscpd:ignore-start: the methods are parallel in classes which implement the same contract and share no base class; a shared base class would change the public class hierarchy
   init(): Vector<T> {
     return new Vector(L.pop(this._list))
   }
@@ -275,6 +280,7 @@ export class Vector<T extends ToString> implements Seq<T> {
   find(predicate: (v: T) => boolean): Option<T> {
     return Option.of(L.find(predicate, this._list))
   }
+  // jscpd:ignore-end
 
   /**
    * Search for the last item matching the predicate you pass,
@@ -291,7 +297,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    * Option.None otherwise.
    */
   findIndex(predicate: (v: T) => boolean): Option<number> {
-    return Option.of(L.findIndex(predicate, this._list)).filter((i) => i != -1)
+    return Option.of(L.findIndex(predicate, this._list)).filter(i => i !== -1)
   }
 
   /**
@@ -320,13 +326,14 @@ export class Vector<T extends ToString> implements Seq<T> {
    *     Vector.of(1,2,3,4).partition(x => x%2===0)
    *     => [Vector.of(2,4),Vector.of(1,3)]
    */
+  // type-refinement: the second part of a partition by a type guard is, by definition, what the guard excludes
   partition<U extends T>(
     predicate: (v: T) => v is U
   ): [Vector<U>, Vector<Exclude<T, U>>]
   partition(predicate: (x: T) => boolean): [Vector<T>, Vector<T>]
   partition(predicate: (v: T) => boolean): [Vector<T>, Vector<T>] {
     return <[Vector<T>, Vector<T>]>(
-      L.partition(predicate, this._list).map((x) => new Vector(x))
+      L.partition(predicate, this._list).map(x => new Vector(x))
     )
   }
 
@@ -335,7 +342,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    * false otherwise.
    */
   contains(v: T & WithEquality): boolean {
-    return this.find((x) => areEqual(x, v)).isSome()
+    return this.find(x => areEqual(x, v)).isSome()
   }
 
   /**
@@ -379,6 +386,7 @@ export class Vector<T extends ToString> implements Seq<T> {
     return <Vector<T>>SeqHelpers.distinctBy(this, keyExtractor)
   }
 
+  /** An iterator over the elements. */
   [Symbol.iterator](): Iterator<T> {
     return this._list[Symbol.iterator]()
   }
@@ -438,7 +446,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    * This is the monadic bind.
    */
   flatMap<U>(mapper: (v: T) => Vector<U>): Vector<U> {
-    return new Vector(L.chain((x) => mapper(x)._list, this._list))
+    return new Vector(L.chain(x => mapper(x)._list, this._list))
   }
 
   /**
@@ -499,9 +507,9 @@ export class Vector<T extends ToString> implements Seq<T> {
    *     => Option.of(2)
    */
   indexOf(element: T & WithEquality): Option<number> {
-    return Option.of(
-      L.findIndex((v) => areEqual(v, element), this._list)
-    ).filter((i) => i >= 0)
+    return Option.of(L.findIndex(v => areEqual(v, element), this._list)).filter(
+      i => i >= 0
+    )
   }
 
   /**
@@ -524,6 +532,8 @@ export class Vector<T extends ToString> implements Seq<T> {
    * regardless of whether they are the same object physically
    * in memory.
    */
+  // raw-null-guard: undefined is a legitimate element, equal only to undefined, and null is a different element
+  // any-boundary: elements of any type flow through the collection contract, so a narrower type would reject valid callers
   equals(other: Vector<T & WithEquality>): boolean {
     if (<any>other === this) {
       return true
@@ -534,12 +544,9 @@ export class Vector<T extends ToString> implements Seq<T> {
     if (this.length() !== other.length()) return false
     for (let i = 0; i < this.length(); i++) {
       const myVal: (T & WithEquality) | null | undefined = <T & WithEquality>(
-        L.nth(i, this._list)
-      )
-      const hisVal: (T & WithEquality) | null | undefined = L.nth(
-        i,
-        other._list
-      )
+          L.nth(i, this._list)
+        ),
+        hisVal: (T & WithEquality) | null | undefined = L.nth(i, other._list)
       if ((myVal === undefined) !== (hisVal === undefined)) {
         return false
       }
@@ -637,7 +644,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    * also see [[Vector.sortBy]]
    */
   sortOn(
-    ...getKeys: Array<ToOrderable<T> | { desc: ToOrderable<T> }>
+    ...getKeys: Array<ToOrderable<T> | DescendingOrderable<T>>
   ): Vector<T> {
     return <Vector<T>>SeqHelpers.sortOn<T>(this, getKeys)
   }
@@ -703,14 +710,15 @@ export class Vector<T extends ToString> implements Seq<T> {
    * @param A A is the type of the tuple that'll be generated
    *          (`[number,string,number]` for the code sample)
    */
+  // any-boundary: the shared empty instance serves every element type
   static zip<A extends any[]>(...iterables: IterableArray<A>): Vector<A> {
     let r = <L.List<A>>L.empty()
-    const iterators = iterables.map((i) => i[Symbol.iterator]())
-    let items = iterators.map((i) => i.next())
+    const iterators = iterables.map(i => i[Symbol.iterator]())
+    let items = iterators.map(i => i.next())
 
-    while (!items.some((item) => item.done)) {
-      r = L.append<A>(<any>items.map((item) => item.value), r)
-      items = iterators.map((i) => i.next())
+    while (!items.some(item => item.done)) {
+      r = L.append<A>(<any>items.map(item => item.value), r)
+      items = iterators.map(i => i.next())
     }
     return new Vector(r)
   }
@@ -731,8 +739,8 @@ export class Vector<T extends ToString> implements Seq<T> {
    */
   zip<U>(other: Iterable<U>): Vector<[T, U]> {
     let r = <L.List<[T, U]>>L.empty()
-    const thisIterator = this[Symbol.iterator]()
-    const otherIterator = other[Symbol.iterator]()
+    const thisIterator = this[Symbol.iterator](),
+      otherIterator = other[Symbol.iterator]()
     let thisCurItem = thisIterator.next()
     let otherCurItem = otherIterator.next()
 
@@ -797,7 +805,7 @@ export class Vector<T extends ToString> implements Seq<T> {
       return [Vector.empty<T>(), this]
     }
     return <[Vector<T>, Vector<T>]>(
-      L.splitAt(index, this._list).map((x) => new Vector(x))
+      L.splitAt(index, this._list).map(x => new Vector(x))
     )
   }
 
@@ -859,7 +867,7 @@ export class Vector<T extends ToString> implements Seq<T> {
    * (use [[Seq.filter]] to remove all elements matching a predicate)
    */
   removeFirst(predicate: (v: T) => boolean): Vector<T> {
-    const v1 = this.takeWhile((x) => !predicate(x))
+    const v1 = this.takeWhile(x => !predicate(x))
     return v1.appendAll(this.drop(v1.length() + 1))
   }
 
@@ -1017,6 +1025,8 @@ export class Vector<T extends ToString> implements Seq<T> {
   }
 }
 
+/** Alias of `Vector.of`. */
 export const vectorOf = Vector.of
 
+/** Alias of `Vector.ofIterable`. */
 export const vectorOfIterable = Vector.ofIterable

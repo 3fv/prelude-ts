@@ -2,3 +2,5 @@ minimumReleaseAge: 0
 
 allowBuilds:
   highlight.js: false
+  "@swc/core": false
+  "@parcel/watcher": false

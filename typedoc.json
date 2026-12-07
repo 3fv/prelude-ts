@@ -1,0 +1,12 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/index.ts"],
+  "tsconfig": "tsconfig.cjs.json",
+  "out": "build/docs",
+  "excludePrivate": true,
+  "excludeExternals": true,
+  "name": "@3fv/prelude-ts",
+  "readme": "README.md",
+  "categorizeByGroup": false,
+  "navigation": { "includeCategories": true, "includeGroups": true }
+}
