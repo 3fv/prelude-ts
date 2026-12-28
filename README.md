@@ -172,17 +172,17 @@ such as TypeScript.
 
 ## Layout
 
-| Path                                         | Contents                                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `src/`                                       | The sources; `src/index.ts` is the root entry point                                |
-| `src/internal/hamt-plus/`                    | The hash array mapped trie behind `HashMap` and `HashSet`                          |
-| `tests/`                                     | Jest tests, which import the package by name                                       |
-| `tests/generated/` (ignored)                 | Tests generated from the code samples of the API documentation                     |
-| `benchmarks/`                                | Benchmarks against immutable.js, hamt and list                                     |
-| `scripts/generators/`                        | The generator of the API documentation tests                                       |
-| `lib/cjs`, `lib/esm` (ignored)               | The build: CommonJS and ES modules with declarations                               |
-| `build/` (ignored)                           | Build info, probes, benchmark output (`build/benchmarks`), API docs (`build/docs`) |
-| `scripts/`, `tests/lint/`, `tests/standard/` | The shared library standard's tooling and checks                                   |
+| Path                           | Contents                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------- |
+| `src/`                         | The sources; `src/index.ts` is the root entry point                           |
+| `src/internal/hamt-plus/`      | The hash array mapped trie behind `HashMap` and `HashSet`                     |
+| `tests/`                       | Jest tests, which import the package by name                                  |
+| `tests/generated/` (ignored)   | Tests generated from the code samples of the API documentation                |
+| `benchmarks/`                  | Benchmarks against immutable.js, hamt and list                                |
+| `scripts/generators/`          | The generator of the API documentation tests                                  |
+| `lib/cjs`, `lib/esm` (ignored) | The build: CommonJS and ES modules with declarations                          |
+| `build/` (ignored)             | Build info, benchmark output (`build/benchmarks`), API docs (`build/docs`)    |
+| `scripts/`                     | Build, clean, generate, the lockfile check and this repository's ESLint rules |
 
 `STYLE.md` is the code style, and `AGENTS.md` describes the repository for
 contributors and coding agents, including every command.
@@ -192,19 +192,26 @@ contributors and coding agents, including every command.
 [pnpm](https://pnpm.io) is the package manager, at the version pinned by the
 `packageManager` field of `package.json`.
 
-| Command              | What it does                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `pnpm build`         | Compiles `src/` to `lib/cjs` and `lib/esm`                                           |
-| `pnpm test`          | Cleans, builds, generates the API documentation tests and runs all tests             |
-| `pnpm test:coverage` | The same, with the 100% coverage threshold on the unit tests                         |
-| `pnpm lint`          | ESLint with the library standard                                                     |
-| `pnpm format`        | Prettier, writing                                                                    |
-| `pnpm run docs`      | Builds the API reference with typedoc into `build/docs`                              |
-| `pnpm benchmarks`    | Builds, compiles `benchmarks/` into `build/benchmarks` and runs them                 |
-| `pnpm check`         | Everything CI runs: format, lint, build, typecheck, coverage, package and API checks |
-| `pnpm dev`           | Rebuilds and reruns the tests on change                                              |
+| Command              | What it does                                                              |
+| -------------------- | ------------------------------------------------------------------------- |
+| `pnpm build`         | Compiles `src/` to `lib/cjs` and `lib/esm`                                |
+| `pnpm test`          | Cleans, builds, generates the API documentation tests and runs all tests  |
+| `pnpm test:coverage` | The same, with the 100% coverage threshold on the unit tests              |
+| `pnpm lint`          | ESLint, including this repository's own rules                             |
+| `pnpm format`        | Prettier, writing                                                         |
+| `pnpm run docs`      | Builds the API reference with typedoc into `build/docs`                   |
+| `pnpm benchmarks`    | Builds, compiles `benchmarks/` into `build/benchmarks` and runs them      |
+| `pnpm check`         | Everything CI runs: format, lint, build, generate, typecheck and coverage |
+| `pnpm dev`           | Rebuilds and reruns the tests on change                                   |
 
 `docs` is also a built-in pnpm command, so it is run as `pnpm run docs`.
+
+`pnpm install` installs a [husky](https://typicode.github.io/husky/) pre-commit
+hook (`.husky/pre-commit`) that runs `lockfile:verify`, `lint` and `test`, and
+ends the commit at the first failure. `lockfile:verify` is the gate `pnpm check`
+does not run: it reads the **staged** lockfile, so a `link:` or `file:`
+reference to a local checkout cannot reach a commit. Pass `--no-verify` to skip
+the hook once.
 
 The link checks in `tests/network` fetch the pages the documentation links to
 and need network access.

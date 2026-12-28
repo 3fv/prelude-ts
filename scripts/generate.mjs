@@ -8,10 +8,8 @@ import Fs from "node:fs"
 import Path from "node:path"
 import { spawnSync } from "node:child_process"
 
-/** The repository root. */
-const RootPath = Path.resolve(import.meta.dirname, "..", ".."),
-  /** The directory of the generators. */
-  GeneratorsPath = Path.join(RootPath, "scripts", "generators"),
+/** The directory of the generators, relative to the working directory. */
+const GeneratorsPath = Path.join("scripts", "generators"),
   /** A generator: a module Node runs directly. */
   GeneratorPattern = /\.(mjs|ts)$/,
   /** The generators, in name order. */
@@ -26,7 +24,7 @@ for (const name of generatorNames) {
   const { status } = spawnSync(
     process.execPath,
     [Path.join(GeneratorsPath, name)],
-    { cwd: RootPath, stdio: "inherit" }
+    { stdio: "inherit" }
   )
 
   if (status !== 0) {
